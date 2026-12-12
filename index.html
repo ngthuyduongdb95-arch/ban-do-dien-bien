@@ -2626,6 +2626,484 @@ body { overflow-x:hidden; overflow-y:auto; background:#f7f8fa; }
   });
 })();
 </script>
+<script id="webgis-bao-cao-mau-2026">
+/* =====================================================================
+ * BÁO CÁO THEO MẪU – kỳ 10 ngày, tháng, quý, năm (Word) và phụ lục Excel
+ * Dữ liệu: trường "baoCao" do API type=report trả về.
+ * Dự thảo là văn bản thường để người dùng sửa trước khi xuất:
+ *   - [^1] ... là chú thích cuối trang; nội dung ghi ở cuối dự thảo dạng "[^1]: ..."
+ *   - Phần trong ngoặc vuông [...] là chỗ cần bổ sung bằng tay (văn bản, kiểm dịch...).
+ * ===================================================================== */
+(function (root) {
+  "use strict";
+
+  var nf = function (n) { return Number(n || 0).toLocaleString("vi-VN"); };
+  // Số đếm nhỏ hơn 10 viết 2 chữ số như văn bản mẫu (01 hộ, 05 xã).
+  var n2 = function (n) { n = Number(n || 0); return n > 0 && n < 10 ? "0" + n : nf(n); };
+  var pct = function (v) { return Number(v || 0).toLocaleString("vi-VN", {maximumFractionDigits: 2}); };
+  // Cách viết ngày như văn bản mẫu: ngày 2 chữ số, tháng không thêm 0 (05/9/2026), riêng tháng 1 viết 01.
+  var vnDate = function (iso) { if (!iso) return ""; var p = String(iso).slice(0, 10).split("-"); var m = Number(p[1]); return p[2] + "/" + (m === 1 ? "01" : m) + "/" + p[0]; };
+  var vnDate2 = function (iso) { if (!iso) return ""; var p = String(iso).slice(0, 10).split("-"); return p[2] + "/" + p[1] + "/" + p[0]; };
+  var list = function (arr) { arr = (arr || []).filter(Boolean); return arr.length <= 1 ? arr.join("") : arr.slice(0, -1).join(", ") + " và " + arr[arr.length - 1]; };
+  var change = function (p, unit) {
+    if (p === null || p === undefined) return "";
+    if (p === 0) return "không thay đổi so với " + unit;
+    return (p > 0 ? "tăng " : "giảm ") + pct(Math.abs(p)) + "% so với " + unit;
+  };
+  var animalWord = {DTLCP: "lợn", CGC: "gia cầm", VDNC: "trâu, bò", DAI: "chó, mèo", LMLM: "gia súc", PPR: "dê, cừu"};
+  var label = function (b) {
+    var full = {DTLCP: "Bệnh Dịch tả lợn Châu Phi (DTLCP)", CGC: "Bệnh Cúm gia cầm (CGC)", VDNC: "Bệnh Viêm da nổi cục (VDNC)", DAI: "Bệnh Dại", LMLM: "Bệnh Lở mồm long móng (LMLM)", PPR: "Bệnh Dịch tả dê, cừu (PPR)"};
+    return full[b.code] || ("Bệnh " + (b.ten || b.code));
+  };
+  var placeWithin = function (ky) {
+    // Dưới 4 thôn: ghi tên thôn và xã như mẫu ("bản Na Vai, xã Sam Mứn"); nhiều hơn thì ghi số lượng.
+    if (ky.thonList && ky.thonList.length && ky.thonList.length <= 3) {
+      var byXa = {};
+      ky.thonList.forEach(function (t) { var m = String(t).match(/^(.*) \((.*)\)$/); var th = m ? m[1] : t, xa = m ? m[2] : ""; (byXa[xa] = byXa[xa] || []).push(th); });
+      return Object.keys(byXa).map(function (xa) { return "bản " + list(byXa[xa]) + (xa ? ", xã " + xa : ""); }).join("; ");
+    }
+    return n2(ky.thon) + " thôn, bản của " + n2(ky.xa) + " xã, phường" + (ky.xaList && ky.xaList.length <= 5 ? " (" + list(ky.xaList) + ")" : "");
+  };
+
+  /* ---------------- 1. Dự thảo văn bản ---------------- */
+  function buildLines(bc, kind) {
+    kind = kind || bc.kind || "period";
+    var monthly = kind !== "period";
+    var kyWord = kind === "period" ? "kỳ" : kind === "month" ? "tháng" : kind === "quarter" ? "quý" : "năm";
+    var from = vnDate(bc.tuNgay), to = vnDate(bc.denNgay), year = String(bc.denNgay).slice(0, 4);
+    var L = [], notes = [];
+    var note = function (text) { notes.push(text); return "[^" + notes.length + "]"; };
+    var benh = (bc.benh || []).filter(function (b) { return b.luyKe && b.luyKe.records > 0; });
+
+    L.push(monthly ? "1. Tình hình dịch bệnh" : "1. Tình hình dịch bệnh động vật (số liệu từ " + from + " đến " + to + ")");
+    if (!benh.length) L.push("Từ " + from + " đến " + to + " chưa ghi nhận bản ghi dịch bệnh động vật trên hệ thống.");
+    benh.forEach(function (b) {
+      var ky = b.trongKy, lk = b.luyKe, a = animalWord[b.code] || "động vật", q21 = (b.xaQua21Ngay || []).length, s;
+      var lkFrom = b.code === "DTLCP" ? (monthly ? "đầu năm" : vnDate(year + "-01-01")) : vnDate(lk.firstDate);
+      if (b.code === "DTLCP") {
+        if (monthly) {
+          s = label(b).replace(" (DTLCP)", "") + ": từ ngày " + from + " đến ngày " + to;
+          s += ky.records ? " xảy ra tại " + nf(ky.ho) + " hộ thuộc " + nf(ky.thon) + " thôn, bản của " + n2(ky.xa) + " xã, phường với " + nf(ky.chet) + " con lợn mắc bệnh và chết, trọng lượng tiêu huỷ " + nf(ky.kg) + " kg" : " không phát sinh ổ dịch mới";
+          s += "; Luỹ kế từ đầu năm đến nay, dịch bệnh xảy ra tại " + nf(lk.ho) + " hộ của " + nf(lk.thon) + " thôn, bản thuộc " + n2(lk.xa) + " xã, phường với tổng số lợn mắc bệnh và tiêu hủy là " + nf(lk.chet) + " con, trọng lượng " + nf(lk.kg) + " kg, đến thời điểm hiện tại có " + n2(q21) + "/" + n2(lk.xa) + " xã đã qua 21 ngày không phát sinh lợn mắc bệnh.";
+        } else {
+          s = label(b) + ": ";
+          if (ky.records) {
+            s += "trong kỳ dịch bệnh xảy ra tại " + nf(ky.ho) + " hộ chăn nuôi ở " + n2(ky.thon) + " thôn bản, thuộc " + n2(ky.xa) + " xã, phường. Số lợn mắc bệnh đã tiêu huỷ " + nf(ky.chet) + " con";
+            var c1 = change(b.soSanh.chet, "kỳ báo cáo trước"); if (c1) s += ", " + c1;
+            s += ", trọng lượng chết và tiêu huỷ " + nf(ky.kg) + " kg";
+            var c2 = change(b.soSanh.kg, "kỳ báo cáo trước"); if (c2) s += ", " + c2;
+            s += ".";
+          } else s += "trong kỳ không phát sinh ổ dịch mới.";
+          s += " Lũy kế từ " + lkFrom + " đến nay dịch bệnh xảy ra tại " + nf(lk.ho) + " hộ chăn nuôi ở " + nf(lk.thon) + " thôn bản, thuộc " + n2(lk.xa) + " xã, phường với tổng số lợn mắc bệnh và tiêu hủy trên địa bàn tỉnh là " + nf(lk.chet) + " con, tổng trọng lượng " + nf(lk.kg) + " kg.";
+          s += " Đến thời điểm hiện tại, " + n2(q21) + " xã đã qua 21 ngày không phát sinh dịch bệnh[, trong đó có ... xã (...) đã công bố hết dịch].";
+          s += " (Chi tiết theo phụ lục 01 đính kèm).";
+        }
+        L.push(s);
+        if (monthly) L.push("Nhận định tình hình dịch: {{GEMINI_NHAN_DINH}}");
+        return;
+      }
+      s = label(b) + ": ";
+      if (ky.records) {
+        s += (monthly ? "Trong " + kyWord + " dịch bệnh xảy ra tại " : "Trong kỳ, bệnh dịch xảy ra tại ") + n2(ky.ho) + " hộ thuộc " + placeWithin(ky);
+        if (ky.mac) s += " với tổng số " + n2(ky.mac) + " con " + a + " mắc bệnh";
+        if (ky.chet) s += (ky.mac ? "; trong đó " : " với ") + n2(ky.chet) + " con chết, tiêu hủy";
+        if (ky.kg) s += ", trọng lượng tiêu huỷ " + nf(ky.kg) + " kg";
+        s += ".";
+      } else s += "Trong " + kyWord + ", không phát sinh ổ dịch nào.";
+      s += " Luỹ kế từ " + lkFrom + " đến nay, bệnh " + (b.viet_tat || b.code) + " xảy ra tại " + n2(lk.ho) + " hộ gia đình thuộc " + n2(lk.thon) + " thôn, bản của " + n2(lk.xa) + " xã, phường" + (lk.xaList.length <= 6 ? " (" + list(lk.xaList) + ")" : "");
+      if (b.code === "VDNC" || b.code === "LMLM") s += " với tổng số " + a + " mắc bệnh " + nf(lk.mac) + " con, chết, tiêu hủy " + nf(lk.chet) + " con.";
+      else s += ". Tổng số " + a + " chết và tiêu huỷ " + n2(lk.chet) + " con" + (lk.kg ? ", trọng lượng " + nf(lk.kg) + " kg" : "") + ".";
+      s += " Đến thời điểm hiện tại, " + n2(q21) + "/" + n2(lk.xa) + " xã đã qua 21 ngày không phát sinh dịch bệnh.";
+      if (b.code === "DAI") s += " [Bổ sung diễn biến ca bệnh, kết quả xét nghiệm và phối hợp với cơ quan y tế nếu có.]";
+      L.push(s);
+    });
+
+    // ---- Phần 2 ----
+    var tp = bc.tiemPhong || {}, ph = bc.phunPhong || {}, mau = bc.mauXetNghiem, tt = bc.tthc;
+    var daiLine = function (lead) {
+      var d = tp.dai; if (!d) return null;
+      var s = lead;
+      if (monthly) s += "đến thời điểm hiện tại toàn tỉnh " + nf(d.tongLieu) + " liều, đạt " + pct(d.tyLe) + " % so với tổng đàn; trong đó ";
+      s += n2(d.xaThucHien) + "/45 xã đã và đang thực hiện tiêm phòng vắc xin dại. Trong đó: " + n2(d.xaHoanThanh) + "/" + n2(d.xaThucHien) + " xã" + (d.dsHoanThanh.length ? note("Các xã: " + list(d.dsHoanThanh)) : "") + " đã hoàn thành công tác tiêm phòng vắc xin dại";
+      if (d.tyLeMin !== null) s += ", tỉ lệ tiêm phòng đạt " + pct(d.tyLeMin) + "% - " + pct(d.tyLeMax) + "% so với tổng đàn";
+      if (d.xaDangTrienKhai) s += "; " + n2(d.xaDangTrienKhai) + "/" + n2(d.xaThucHien) + " xã, phường" + note("Các xã, phường: " + list(d.dsDangTrienKhai)) + " đang triển khai thực hiện";
+      s += ".";
+      if (!monthly) s += " Tổng số vắc xin đã tiêm toàn tỉnh " + nf(d.tongLieu) + " liều, đạt " + pct(d.tyLe) + " % so với tổng đàn. (chi tiết tại phụ lục 03 đính kèm)";
+      return s;
+    };
+    var dinhKyLine = function (dot) {
+      var d = tp["dot" + dot]; if (!d || !d.xaThucHien) return null;
+      var s = "Tiêm phòng các loại vắc xin LMLM, cúm gia cầm, Tụ huyết trùng trâu, bò, dịch tả lợn" + (dot === 1 ? ", nhiệt thán" : "") + " đợt " + dot + ": " + n2(d.xaThucHien) + "/45 xã phường đã và đang triển khai tiêm phòng cho đàn gia súc, gia cầm. Trong đó: " + n2(d.xaHoanThanh) + "/45 xã đã hoàn thành công tác tiêm phòng vắc xin định kỳ đợt " + dot;
+      var doing = d.dsDangTrienKhai || [];
+      if (doing.length && doing.length <= 4) s += "; " + doing.map(function (x) { return "xã " + x.xa + " đang triển khai tiêm phòng" + (x.tyLe !== null ? ", đạt " + pct(x.tyLe) + "% KH" : ""); }).join("; ");
+      else if (doing.length) s += "; " + n2(doing.length) + " xã, phường" + note("Các xã, phường: " + list(doing.map(function (x) { return x.xa + (x.tyLe !== null ? " (" + pct(x.tyLe) + "%)" : ""); }))) + " đang triển khai tiêm phòng";
+      s += ". Tổng số vắc xin đã tiêm toàn tỉnh " + nf(d.tongDaTiem) + " liều, đạt " + pct(d.tyLe) + "% so với kế hoạch." + (monthly ? "" : " (chi tiết tại phụ lục 05 đính kèm)");
+      return s;
+    };
+    var vdncLine = function () {
+      var d = tp.vdnc; if (!d || !d.xaThucHien) return null;
+      return "Tiêm phòng vắc xin Viêm da nổi cục: " + n2(d.xaThucHien) + "/45 xã, phường đã và đang triển khai; tổng số vắc xin đã tiêm " + nf(d.tongDaTiem) + " liều" + (d.tyLe !== null ? ", đạt " + pct(d.tyLe) + "% so với kế hoạch" : "") + ".";
+    };
+    var sprayLine = function (dot) {
+      var d = ph["dot" + dot]; if (!d || !d.xaThucHien) return null;
+      var s = "Triển khai tháng tổng vệ sinh, tiêu độc, khử trùng môi trường chăn nuôi đợt " + dot + " năm " + year + ": tính đến thời điểm báo cáo, " + n2(d.xaThucHien) + "/45 xã, phường đã và đang triển khai thực hiện. Trong đó " + n2(d.xaHoanThanh) + "/" + n2(d.xaThucHien) + " xã, phường" + (d.dsHoanThanh.length ? note("Các xã, phường: " + list(d.dsHoanThanh)) : "") + " thực hiện phun xong vòng 4/4";
+      (d.dangTheoVong || []).forEach(function (g) { s += "; xã " + list(g.ds) + " đang thực hiện " + (g.vong === "?" ? "phun phòng" : "phun vòng " + g.vong); });
+      s += "." + (monthly ? "" : " (Chi tiết tại phụ lục 04 đính kèm)");
+      return s;
+    };
+    var sampleLine = function () {
+      if (!mau || !mau.tongMau) return "Trong " + kyWord + " chưa ghi nhận mẫu xét nghiệm trên hệ thống. [Bổ sung nếu có.]";
+      var parts = mau.theoBenh.map(function (g) {
+        var s = n2(g.soMau) + " mẫu xét nghiệm " + (g.benh === "Thủy sản" ? "bệnh trên thủy sản" : "bệnh " + g.benh);
+        s += ", kết quả " + n2(g.duongTinh) + "/" + n2(g.soMau) + " mẫu dương tính";
+        if (g.duongTinh && g.chung.length) s += " với vi rút " + g.benh + " chủng " + g.chung.join(", ").toLowerCase();
+        if (g.choKetQua) s += ", " + n2(g.choKetQua) + " mẫu đang chờ kết quả";
+        return s;
+      });
+      return "Trong " + kyWord + " đã thực hiện tiếp nhận và gửi " + n2(mau.tongMau) + " mẫu xét nghiệm. Trong đó " + parts.join("; ") + ".";
+    };
+
+    if (!monthly) {
+      L.push("2. Công tác phòng, chống dịch đã và đang thực hiện");
+      L.push("a. Tham mưu, chỉ đạo");
+      L.push("Chi cục thường xuyên phối hợp với các xã, phường tổ chức triển khai các biện pháp phòng, chống dịch bệnh theo quy định của Luật Thú y, thông tư hướng dẫn thi hành Luật, các văn bản chỉ đạo của Chính phủ, Bộ Nông nghiệp và Môi trường, UBND tỉnh, hướng dẫn, chỉ đạo của Sở Nông nghiệp và Môi trường; tăng cường kiểm tra giám sát dịch bệnh tại cơ sở nhằm phát hiện và tham mưu xử lý các ổ dịch kịp thời khi có phát sinh.");
+      L.push("Trong kỳ, tham mưu để Sở Nông nghiệp và Môi trường ban hành [...] văn bản, cụ thể:");
+      L.push("- [Số, ngày, trích yếu văn bản]");
+      L.push("Trong kỳ, tham mưu để Chi cục Nông nghiệp ban hành [...] văn bản, cụ thể:");
+      L.push("- [Số, ngày, trích yếu văn bản]");
+      L.push("b. Giám sát dịch bệnh");
+      L.push("Phối hợp với UBND các xã, phường tiếp tục tổ chức theo dõi, giám sát chặt chẽ diễn biến hình dịch bệnh trên đàn vật nuôi đặc biệt tại các ổ dịch, ổ dịch cũ, khu vực nguy cơ cao, nhằm phát hiện, xử lý kịp thời, hạn chế tối đa dịch bệnh lây lan ra diện rộng.");
+      L.push(sampleLine());
+      L.push("c. Công tác tiêm phòng vắc xin, vệ sinh tiêu độc khử trùng");
+      [daiLine("Tiêm phòng vắc xin dại: "), dinhKyLine(1), dinhKyLine(2), vdncLine(), sprayLine(1), sprayLine(2)].forEach(function (x) { if (x) L.push(x); });
+      L.push("3. Kế hoạch kỳ tiếp theo");
+      L.push("3.1. UBND các xã, phường");
+      [
+        "Tăng cường công tác kiểm tra, giám sát chặt chẽ tình hình dịch bệnh trên đàn vật nuôi, đặc biệt bệnh DTLCP, VDNC và CGC nhằm kịp thời phát hiện các dấu hiệu bất thường, ca bệnh nghi ngờ hoặc ổ dịch mới phát sinh. Qua đó, chủ động tham mưu triển khai các biện pháp xử lý, khoanh vùng, dập dịch hiệu quả, hạn chế tối đa dịch bệnh lây lan ra diện rộng, góp phần bảo vệ phát triển đàn vật nuôi.",
+        "Đối với xã đang có bệnh dịch DTLCP và CGC: chủ động bố trí kinh phí, vật tư, hóa chất để triển khai quyết liệt các giải pháp để xử lý dứt điểm các ổ dịch đang xảy ra trên địa bàn, hạn chế tối đa dịch bệnh lây lan diện rộng.",
+        "Đối với xã đang có dịch hoặc phát hiện gia súc nghi mắc bệnh VDNC, khẩn trương rà soát, thống kê đàn gia súc mắc bệnh, nghi mắc bệnh; tổ chức khoanh vùng, xử lý ổ dịch, quản lý chặt chẽ việc mua bán, vận chuyển gia súc trong vùng dịch; tuyên truyền hướng dẫn người chăn nuôi nuôi cách ly, chăm sóc, điều trị triệu chứng gia súc mắc bệnh; có biện pháp ngăn chặn, tiêu diệt động vật trung gian truyền bệnh (ruồi, muỗi, ve, mòng...).",
+        "Tổ chức thực hiện trình tự, thủ tục hỗ trợ cơ sở sản xuất bị thiệt hại do dịch bệnh động vật; hàng tháng tổ chức thẩm định ít nhất một lần đối với hồ sơ đề nghị hỗ trợ được tiếp nhận trong tháng đó theo quy định.",
+        "Tổ chức triển khai tiêm phòng vắc xin Dại cho chó, mèo nuôi trên địa bàn; trong đó, các xã khu vực ổ dịch, khu vực II, khu vực III bố trí kinh phí hỗ trợ tiêm phòng vắc xin Dại cho chó, mèo nuôi trên địa bàn.",
+        "Tiếp tục hướng dẫn các biện pháp chăn nuôi an toàn sinh học, vệ sinh tiêu độc khử trùng chuồng trại, không giấu dịch, không bán chạy động vật mắc bệnh. Phối hợp với cơ quan chuyên môn thú y thực hiện lấy mẫu xét nghiệm khi có động vật ốm, chết bất thường; xử lý ổ dịch kịp thời theo đúng quy trình, không để lây lan diện rộng.",
+        "Kiểm tra, giám sát việc buôn bán, vận chuyển động vật và sản phẩm động vật trên địa bàn, nhằm phát hiện, ngăn chặn kịp thời và xử lý nghiêm các trường hợp buôn bán, vận chuyển, giết mổ động vật mắc bệnh, vứt xác lợn ra ngoài môi trường làm lây lan dịch bệnh và ô nhiễm môi trường."
+      ].forEach(function (x) { L.push(x); });
+      L.push("3.2. Chi cục Nông nghiệp");
+      [
+        "Bám sát tình hình dịch bệnh trên địa bàn, các chỉ đạo của Chính phủ, Bộ Nông nghiệp và Môi trường, Cục Chăn nuôi và Thú y để chủ động tham mưu cho Sở Nông nghiệp và Môi trường, UBND tỉnh các văn bản chỉ đạo về phòng, chống dịch bệnh động vật.",
+        "[Nhiệm vụ trọng tâm kỳ tới: mua vắc xin, lấy mẫu giám sát, kiểm tra...]",
+        "Phối hợp với UBND các xã, phường tăng cường theo dõi, giám sát, phát hiện, lấy mẫu, chẩn đoán nhằm phát hiện sớm, xử lý kịp thời các ổ dịch bệnh nguy hiểm hạn chế tối đa dịch bệnh lây lan ra diện rộng; định kỳ báo cáo tình hình dịch bệnh và kết quả triển khai về Sở Nông nghiệp và Môi trường theo quy định.",
+        "Phối hợp với các đơn vị liên quan thông tin, tuyên truyền, hướng dẫn người chăn nuôi các biện pháp phòng, chống dịch bệnh động vật và thủy sản trên địa bàn tỉnh. Duy trì thực hiện báo cáo cập nhật dịch bệnh động vật trên hệ thống phần mềm Vahis."
+      ].forEach(function (x) { L.push(x); });
+      L.push("Trên đây là báo cáo Tình hình dịch bệnh động vật trên địa bàn tỉnh Điện Biên từ " + from + " đến " + to + "./.");
+    } else {
+      var ks = bc.ksgm, toMonth = Number(String(bc.denNgay).slice(5, 7)), title = periodTitle(bc, kind);
+      L.push("2. Công tác phòng chống dịch bệnh đã và đang triển khai");
+      L.push("2.1. Tham mưu, chỉ đạo");
+      L.push("Tiếp tục căn cứ tình hình dịch bệnh trên địa bàn và văn bản chỉ đạo của Chính phủ, Bộ Nông nghiệp và Môi trường, Cục Chăn nuôi và Thú y để tham mưu kịp thời các văn bản chỉ đạo phòng chống dịch bệnh động vật.");
+      L.push("Tham mưu cho Sở Nông nghiệp và Môi trường ban hành các văn bản: [số, ngày, trích yếu văn bản].");
+      L.push("2.2. Giám sát dịch bệnh");
+      L.push("Phòng phối hợp với UBND các xã, phường, cơ quan, tổ chức có liên quan tiếp tục theo dõi, giám sát chặt chẽ diễn biến hình dịch bệnh trên đàn vật nuôi đặc biệt tại các ổ dịch, ổ dịch cũ, khu vực nguy cơ cao, nhằm phát hiện, xử lý kịp thời, hạn chế tối đa dịch bệnh lây lan ra diện rộng; " + sampleLine().replace(/^Trong /, "trong "));
+      L.push("2.3. Công tác tiêm phòng vắc xin");
+      [daiLine("Tiêm phòng vắc xin dại: "), dinhKyLine(1), dinhKyLine(2), vdncLine()].forEach(function (x) { if (x) L.push(x); });
+      L.push("2.4. Thực hiện tháng tổng vệ sinh, tiêu độc, khử trùng");
+      var sp = [sprayLine(1), sprayLine(2)].filter(Boolean);
+      if (sp.length) sp.forEach(function (x) { L.push(x); }); else L.push("[Bổ sung tình hình vệ sinh, tiêu độc, khử trùng.]");
+      L.push("2.5. Kiểm dịch động vật, sản phẩm động vật, kiểm soát giết mổ, quản lý thuốc thú y, vệ sinh thú y, an toàn thực phẩm");
+      L.push("a. Kiểm dịch động vật, sản phẩm động vật xuất tỉnh");
+      L.push("Trong " + kyWord + ", Chi cục đã thực hiện kiểm dịch động vật ra khỏi địa bàn tỉnh với tổng số [...] con [...] được vận chuyển đến tỉnh [...], các lô hàng trên đảm bảo điều kiện vệ sinh thú y, an toàn thực phẩm.");
+      L.push("b. Kiểm soát động vật, sản phẩm động vật nhập tỉnh");
+      L.push("Trên địa bàn tỉnh hiện nay chưa có chốt kiểm dịch cố định nên không kiểm soát được số lượng động vật, sản phẩm động vật nhập vào tỉnh. Căn cứ theo số liệu báo cáo của cơ quan quản lý chuyên ngành thú y các tỉnh đã thực hiện kiểm dịch vận chuyển động vật, sản phẩm động vật vào địa bàn tỉnh Điện Biên, trong " + kyWord + " đã nhập [...].");
+      L.push("c. Kiểm soát giết mổ");
+      if (ks) {
+        var t = ks.trongThang, k = ks.luyKe;
+        L.push("Trung tâm dịch vụ các xã, phường thực hiện kiểm soát giết mổ; trong tháng " + ks.thang + " thực hiện kiểm soát giết mổ được " + nf(t.lon) + " con lợn; " + nf(t.trauBo) + " con trâu, bò và " + nf(t.giaCam) + " con gia cầm, " + nf(t.de) + " con dê. Luỹ kế từ đầu năm đến nay kết quả kiểm soát giết mổ được tổng số " + nf(k.lon) + " con lợn; " + nf(k.trauBo) + " con trâu, bò, " + nf(k.giaCam) + " con gia cầm, " + nf(k.de) + " con dê; [không có trường hợp vi phạm phải xử lý].");
+      } else L.push("[Bổ sung kết quả kiểm soát giết mổ.]");
+      L.push("2.6. Kiểm tra giám sát vệ sinh thú y, an toàn thực phẩm");
+      L.push("Trong " + kyWord + " đơn vị đã tổ chức thực hiện lấy mẫu giám sát vệ sinh thú y, an toàn thực phẩm đối với sản phẩm động vật sử dụng làm thực phẩm [địa bàn, số mẫu, kết quả].");
+      var cchn = 0;
+      ((tt && tt.theoLoai) || []).forEach(function (x) { if (/cchn|chứng chỉ/i.test(x.ten)) cchn += x.soLuong; });
+      L.push("2.7. Quản lý thuốc thú y");
+      L.push("Trong " + kyWord + " phòng Thú y thực hiện cấp, gia hạn " + n2(cchn) + " chứng chỉ hành nghề thú y.");
+      L.push("2.8. Thực hiện thủ tục hành chính");
+      if (tt && tt.tong) L.push("Trong " + kyWord + " đã thực hiện tổng số " + n2(tt.tong) + " thủ tục hành chính; trong đó " + tt.theoLoai.map(function (x) { return n2(x.soLuong) + " hồ sơ " + x.ten; }).join(", ") + ".");
+      else L.push("Trong " + kyWord + " chưa ghi nhận hồ sơ thủ tục hành chính trên hệ thống. [Bổ sung nếu có.]");
+      var nextLabel = kind === "month" ? "tháng " + (toMonth % 12 + 1) + " năm " + (toMonth === 12 ? Number(year) + 1 : year) : kind === "quarter" ? "quý tiếp theo" : "năm " + (Number(year) + 1);
+      L.push("3. Kế hoạch nhiệm vụ " + nextLabel);
+      [
+        "Tiếp tục bám sát tình hình dịch bệnh trên địa bàn và các văn bản chỉ đạo của Trung ương để chủ động tham mưu kịp thời cho Sở Nông nghiệp và Môi trường, UBND tỉnh về chỉ đạo công tác phòng, chống dịch bệnh động vật.",
+        "Phối hợp với UBND các xã, phường và các đơn vị chức năng tăng cường công tác phòng, chống dịch bệnh trên đàn vật nuôi, giám sát, lấy mẫu, gửi xét nghiệm nhằm phát hiện sớm, xử lý kịp thời đặc biệt đối với các bệnh nguy hiểm như bệnh: DTLCP, Cúm gia cầm, Dại...hạn chế tối đa dịch bệnh lây lan ra diện rộng; tăng cường kiểm soát động vật, sản phẩm động vật nhập vào địa bàn, phát hiện và xử lý nghiêm theo quy định các trường hợp vi phạm.",
+        "Tiếp tục thực hiện các nhiệm vụ chuyên môn về kiểm dịch vận chuyển, kiểm tra vệ sinh thú y, an toàn thực phẩm, quản lý thuốc thú y.",
+        "Duy trì thực hiện quy chế phối hợp với cơ quan y tế cùng cấp theo Thông tư liên tịch số 16/2013/TTLT ngày 27/5/2013 của Bộ Y tế và Bộ Nông nghiệp và Phát triển nông thôn về hướng dẫn phối hợp phòng, chống bệnh lây truyền từ động vật sang người.",
+        "[Bổ sung các kế hoạch lấy mẫu, kiểm tra cụ thể trong " + (kind === "month" ? "tháng" : "kỳ") + " tới.]"
+      ].forEach(function (x) { L.push(x); });
+      L.push("Trên đây là báo cáo kết quả thực hiện công tác thú y " + title + " của Phòng Thú y./.");
+    }
+    if (notes.length) {
+      L.push("");
+      L.push("--- CHÚ THÍCH CUỐI TRANG (giữ ký hiệu [^số]) ---");
+      notes.forEach(function (t, i) { L.push("[^" + (i + 1) + "]: " + t); });
+    }
+    return L;
+  }
+
+  function periodTitle(bc, kind) {
+    var to = String(bc.denNgay), y = to.slice(0, 4), m = Number(to.slice(5, 7));
+    if (kind === "month") return "tháng " + m + " năm " + y;
+    if (kind === "quarter") return "quý " + ["I", "II", "III", "IV"][Math.floor((m - 1) / 3)] + " năm " + y;
+    if (kind === "year") return "năm " + y;
+    return "từ " + vnDate(bc.tuNgay) + " đến " + vnDate(bc.denNgay);
+  }
+
+  /* ---------------- 2. Tạo file Word ---------------- */
+  function buildDocx(text, meta) {
+    var D = root.docx;
+    var Document = D.Document, Paragraph = D.Paragraph, TextRun = D.TextRun, Table = D.Table, TableRow = D.TableRow, TableCell = D.TableCell,
+        WidthType = D.WidthType, AlignmentType = D.AlignmentType, BorderStyle = D.BorderStyle, FootnoteReferenceRun = D.FootnoteReferenceRun;
+    var FONT = "Times New Roman";
+    var run = function (t, o) { o = o || {}; return new TextRun({text: t, font: FONT, size: o.size || 28, bold: !!o.bold, italics: !!o.italics, underline: o.underline ? {} : undefined}); };
+    var para = function (children, o) {
+      o = o || {};
+      return new Paragraph({children: children, alignment: o.align || AlignmentType.JUSTIFIED, indent: o.noIndent ? undefined : {firstLine: 720},
+        spacing: {before: o.before || 0, after: o.after === undefined ? 80 : o.after, line: 276}, keepNext: !!o.keepNext});
+    };
+    var none = {style: BorderStyle.NONE, size: 0, color: "FFFFFF"};
+    var noBorders = {top: none, bottom: none, left: none, right: none, insideHorizontal: none, insideVertical: none};
+    var cell = function (paras, w) { return new TableCell({width: {size: w, type: WidthType.DXA}, children: paras, borders: {top: none, bottom: none, left: none, right: none}, margins: {left: 0, right: 0}}); };
+    var center = function (runs, after) { return new Paragraph({children: runs, alignment: AlignmentType.CENTER, spacing: {after: after || 0}}); };
+    var kind = meta.kind || "period", monthly = kind !== "period";
+    var d = meta.reportDate || new Date();
+
+    // Đầu văn bản
+    // Khổ A4, lề trái 3 cm, phải 2 cm → vùng chữ 16 cm = 9071 twip.
+    var header = new Table({width: {size: 9071, type: WidthType.DXA}, columnWidths: [3515, 5556], borders: noBorders, rows: [new TableRow({children: [
+      cell([center([run("CHI CỤC NÔNG NGHIỆP" + (monthly ? "" : " TỈNH ĐIỆN BIÊN"), {size: 24})]), center([run("PHÒNG THÚ Y", {size: 26, bold: true})]),
+            center([run("________", {size: 20})], 80), center([run("Số:        /BC-TY", {size: 26})])], 3515),
+      cell([center([run("CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", {size: 24, bold: true})]), center([run("Độc lập - Tự do - Hạnh phúc", {size: 26, bold: true})]),
+            center([run("________________________", {size: 20})], 80),
+            center([run("Điện Biên, ngày " + (meta.blankDay ? "     " : d.getDate()) + " tháng " + (d.getMonth() + 1) + " năm " + d.getFullYear(), {size: 26, italics: true})])], 5556)
+    ]})]});
+
+    // Tiêu đề
+    var body = [header, new Paragraph({children: [], spacing: {after: 120}}), center([run("BÁO CÁO", {bold: true})])];
+    String(meta.title || "").split("\n").forEach(function (t) { body.push(center([run(t, {bold: true})])); });
+    body.push(center([run("________________", {size: 20})], 200));
+
+    // Nội dung + chú thích
+    var lines = String(text || "").split(/\r?\n/), footnotes = {}, inNotes = false, idMap = {}, nextId = 1;
+    lines.forEach(function (l) {
+      var m = l.match(/^\s*\[\^(\d+)\]:\s*(.*)$/);
+      if (m) footnotes[m[1]] = m[2];
+    });
+    var footRef = function (num) { if (!idMap[num]) idMap[num] = nextId++; return new FootnoteReferenceRun(idMap[num]); };
+    var inline = function (t, base) {
+      // Tách chú thích [^n] và phần "(Chi tiết ...)" in nghiêng
+      var out = [], re = /(\[\^\d+\])|(\((?:C|c)hi tiết[^)]*\))/g, last = 0, mm;
+      while ((mm = re.exec(t))) {
+        if (mm.index > last) out.push(run(t.slice(last, mm.index), base));
+        if (mm[1]) { var num = mm[1].replace(/\D/g, ""); if (footnotes[num] !== undefined) out.push(footRef(num)); }
+        else out.push(run(mm[2], Object.assign({}, base, {italics: true})));
+        last = re.lastIndex;
+      }
+      if (last < t.length) out.push(run(t.slice(last), base));
+      return out;
+    };
+    lines.forEach(function (raw) {
+      var t = raw.trim();
+      if (/^---\s*CHÚ THÍCH/i.test(t)) { inNotes = true; return; }
+      if (inNotes || /^\[\^\d+\]:/.test(t)) return;
+      if (!t) return;
+      if (/^\d+\.\s/.test(t)) { body.push(para(inline(t, {bold: true}), {before: 80, keepNext: true})); return; }
+      if (/^\d+\.\d+\.?\s/.test(t)) { body.push(para(inline(t, {italics: true, bold: !monthly}), {keepNext: true})); return; }
+      if (/^[a-zđ]\.\s/.test(t)) { body.push(para(inline(t, {italics: true, bold: !monthly}), {keepNext: true})); return; }
+      // In nghiêng phần dẫn "Bệnh ...:", "Tiêm phòng ...:", "Triển khai ...:"
+      var lead = t.match(/^((?:Bệnh|Tiêm phòng|Triển khai tháng)[^:]{0,170}:)\s*(.*)$/);
+      if (lead) { body.push(para([run(lead[1] + " ", {italics: true})].concat(inline(lead[2], {})))); return; }
+      if (/^Trên đây là báo cáo/.test(t)) { body.push(para(inline(t, {}), {before: 120})); return; }
+      body.push(para(inline(t, {})));
+    });
+
+    // Nơi nhận + chữ ký
+    var receivers = meta.receivers || (monthly ? ["- Văn phòng Chi cục;", "- Lưu: VT, TY."] : ["- Phòng TT&BVTV (t/h);", "- Lưu: TY."]);
+    var left = [new Paragraph({children: [run("Nơi nhận:", {size: 24, bold: true, italics: true})]})].concat(receivers.map(function (x) { return new Paragraph({children: [run(x, {size: 22})]}); }));
+    var right = [center([run(meta.signTitle || (monthly ? "TRƯỞNG PHÒNG" : "PHỤ TRÁCH PHÒNG"), {bold: true})]),
+      new Paragraph({children: [], spacing: {after: 1400}}), center([run(meta.signer || "Phạm Thị Loan", {bold: true})])];
+    body.push(new Paragraph({children: [], spacing: {after: 120}}));
+    body.push(new Table({width: {size: 9071, type: WidthType.DXA}, columnWidths: [4300, 4771], borders: noBorders, rows: [new TableRow({children: [cell(left, 4300), cell(right, 4771)]})]}));
+
+    var fn = {};
+    Object.keys(idMap).forEach(function (num) { fn[idMap[num]] = {children: [new Paragraph({children: [run(footnotes[num], {size: 22})]})]}; });
+    return new Document({
+      styles: {default: {document: {run: {font: FONT, size: 28}}}},
+      footnotes: fn,
+      sections: [{properties: {page: {size: {width: 11906, height: 16838}, margin: {top: 1134, bottom: 1134, left: 1701, right: 1134}}}, children: body}]
+    });
+  }
+
+  /* ---------------- 3. Phụ lục Excel ---------------- */
+  function exportAppendix(bc, filenameHint) {
+    var X = root.XLSX; if (!X || !X.utils) throw new Error("Thư viện Excel chưa sẵn sàng.");
+    var wb = X.utils.book_new();
+    var thin = {style: "thin", color: {rgb: "000000"}}, B = {top: thin, bottom: thin, left: thin, right: thin};
+    var st = {
+      title: {font: {name: "Times New Roman", sz: 13, bold: true}, alignment: {horizontal: "center", vertical: "center", wrapText: true}},
+      sub: {font: {name: "Times New Roman", sz: 12, italic: true}, alignment: {horizontal: "center"}},
+      head: {font: {name: "Times New Roman", sz: 11, bold: true}, alignment: {horizontal: "center", vertical: "center", wrapText: true}, border: B, fill: {fgColor: {rgb: "E2EFDA"}}},
+      cell: {font: {name: "Times New Roman", sz: 11}, alignment: {vertical: "center", wrapText: true}, border: B},
+      num: {font: {name: "Times New Roman", sz: 11}, alignment: {horizontal: "right", vertical: "center"}, border: B, numFmt: "#,##0"},
+      pct: {font: {name: "Times New Roman", sz: 11}, alignment: {horizontal: "right", vertical: "center"}, border: B, numFmt: "0.00"},
+      ctr: {font: {name: "Times New Roman", sz: 11}, alignment: {horizontal: "center", vertical: "center", wrapText: true}, border: B},
+      tot: {font: {name: "Times New Roman", sz: 11, bold: true}, alignment: {horizontal: "center", vertical: "center"}, border: B},
+      totNum: {font: {name: "Times New Roman", sz: 11, bold: true}, alignment: {horizontal: "right", vertical: "center"}, border: B, numFmt: "#,##0"}
+    };
+    var from = vnDate2(bc.tuNgay), to = vnDate2(bc.denNgay), year = String(bc.denNgay).slice(0, 4);
+    var today = new Date(), todayVN = String(today.getDate()).padStart(2, "0") + "/" + String(today.getMonth() + 1).padStart(2, "0") + "/" + today.getFullYear();
+    function sheet(name, width, build) {
+      var ws = {}, merges = [], maxR = 0;
+      var put = function (r, c, v, s) {
+        var addr = X.utils.encode_cell({r: r, c: c});
+        var cellv = (v === "" || v === null || v === undefined) ? {t: "s", v: ""} : (typeof v === "number" ? {t: "n", v: v} : {t: "s", v: String(v)});
+        if (s) cellv.s = s;
+        ws[addr] = cellv; if (r > maxR) maxR = r;
+      };
+      var merge = function (r1, c1, r2, c2, v, s) {
+        for (var r = r1; r <= r2; r++) for (var c = c1; c <= c2; c++) put(r, c, r === r1 && c === c1 ? v : "", s);
+        if (r1 !== r2 || c1 !== c2) merges.push({s: {r: r1, c: c1}, e: {r: r2, c: c2}});
+      };
+      build(put, merge);
+      ws["!ref"] = X.utils.encode_range({s: {r: 0, c: 0}, e: {r: maxR, c: width.length - 1}});
+      ws["!merges"] = merges; ws["!cols"] = width.map(function (w) { return {wch: w}; });
+      X.utils.book_append_sheet(wb, ws, name.slice(0, 31));
+    }
+    var nOrBlank = function (v) { return v === "" || v === null || v === undefined ? "" : Number(v); };
+    var benh = (bc.benh || []).filter(function (b) { return b.luyKe && b.luyKe.records > 0; });
+
+    // 01. DTLCP – tổng hợp theo xã
+    var dt = benh.filter(function (b) { return b.code === "DTLCP"; })[0];
+    if (dt) sheet("01. DTLCP", [5, 8, 7, 16, 9, 9, 10, 11, 10, 10, 11, 13, 16], function (put, merge) {
+      merge(0, 0, 0, 12, "TÌNH HÌNH DỊCH BỆNH DTLCP TRÊN ĐỊA BÀN TỈNH ĐIỆN BIÊN", st.title);
+      merge(1, 0, 1, 12, "Từ " + from + " đến " + to, st.sub);
+      [["TT", 0], ["Bệnh", 1], ["Loài mắc bệnh", 2], ["Tên xã có bệnh", 3], ["Số thôn, bản có dịch bệnh trong kỳ", 4], ["Số hộ có dịch bệnh trong kỳ", 5],
+       ["Số thôn, bản có dịch bệnh luỹ kế", 8], ["Số hộ có dịch bệnh luỹ kế", 9], ["Ghi chú", 12]].forEach(function (h) { merge(3, h[1], 4, h[1], h[0], st.head); });
+      merge(3, 6, 3, 7, "Số lượng động vật mắc bệnh, chết và tiêu huỷ trong kỳ", st.head);
+      merge(3, 10, 3, 11, "Tổng số lũy kế từ 01/01/" + year + " đến nay", st.head);
+      put(4, 6, "Số mắc, chết (con)", st.head); put(4, 7, "Khối lượng tiêu hủy (Kg)", st.head); put(4, 10, "Số mắc, chết (con)", st.head); put(4, 11, "Khối lượng tiêu hủy (Kg)", st.head);
+      var rows = dt.theoXa, r0 = 5, tot = [0, 0, 0, 0, 0, 0, 0, 0];
+      rows.forEach(function (x, i) {
+        var r = r0 + i, v = [x.ky.thon, x.ky.ho, x.ky.chet, x.ky.kg, x.luyKe.thon, x.luyKe.ho, x.luyKe.chet, x.luyKe.kg];
+        put(r, 0, i + 1, st.ctr); put(r, 3, x.xa, st.cell);
+        v.forEach(function (n, k) { put(r, [4, 5, 6, 7, 8, 9, 10, 11][k], n || "", st.num); tot[k] += n || 0; });
+        put(r, 12, x.trangThai, st.cell);
+      });
+      if (rows.length) { merge(r0, 1, r0 + rows.length - 1, 1, "DTLCP", st.ctr); merge(r0, 2, r0 + rows.length - 1, 2, "Lợn", st.ctr); }
+      var rt = r0 + rows.length;
+      put(rt, 0, "", st.tot); merge(rt, 1, rt, 3, "Tổng", st.tot);
+      tot.forEach(function (n, k) { put(rt, [4, 5, 6, 7, 8, 9, 10, 11][k], n, st.totNum); });
+      put(rt, 12, "", st.tot);
+    });
+
+    // 02.CGC, 03.VDNC... – chi tiết theo thôn
+    var seq = 2;
+    benh.filter(function (b) { return b.code !== "DTLCP"; }).forEach(function (b) {
+      var nm = String(seq).padStart(2, "0") + "." + (b.code === "DAI" ? "Dại" : b.code); seq++;
+      var loai = {CGC: "Gà/ Vịt", VDNC: "Trâu, bò", DAI: "Chó, mèo", LMLM: "Trâu, bò", PPR: "Dê, cừu"}[b.code] || "";
+      sheet(nm, [5, 8, 8, 14, 16, 18, 10, 11, 16, 9, 11, 12, 16], function (put, merge) {
+        merge(0, 0, 0, 12, "TÌNH HÌNH DỊCH BỆNH " + String(b.ten || b.code).toUpperCase() + " TRÊN ĐỊA BÀN TỈNH ĐIỆN BIÊN", st.title);
+        merge(1, 0, 1, 12, "Từ " + from + " đến " + to, st.sub);
+        [["TT", 0], ["Bệnh", 1], ["Loài mắc bệnh", 2], ["Tên xã có bệnh", 3], ["Tên thôn/bản có dịch bệnh trong kỳ", 4], ["Tên hộ có dịch trong kỳ", 5],
+         ["Tên thôn/bản có bệnh luỹ kế", 8], ["Số hộ có dịch bệnh luỹ kế", 9], ["Ghi chú", 12]].forEach(function (h) { merge(3, h[1], 4, h[1], h[0], st.head); });
+        merge(3, 6, 3, 7, "Tổng số con mắc, chết và tiêu huỷ từ " + from + " đến " + to, st.head);
+        merge(3, 10, 3, 11, "Tổng số con mắc, chết và tiêu huỷ luỹ kế", st.head);
+        put(4, 6, "Số mắc, chết (con)", st.head); put(4, 7, "Khối lượng tiêu hủy (Kg)", st.head); put(4, 10, "Số mắc, chết (con)", st.head); put(4, 11, "Khối lượng tiêu hủy (Kg)", st.head);
+        var r = 5, start = r, tot = [0, 0, 0, 0, 0];
+        b.theoXa.forEach(function (x, i) {
+          var ky = x.ky.theoThon, lk = x.luyKe.theoThon, n = Math.max(ky.length, lk.length, 1);
+          for (var k = 0; k < n; k++) {
+            var a = ky[k], c = lk[k];
+            put(r + k, 4, a ? a.thon : "", st.cell); put(r + k, 5, a ? a.hoList.join(", ") || nOrBlank(a.ho) : "", st.cell);
+            put(r + k, 6, a ? Math.max(a.mac, a.chet) || "" : "", st.num); put(r + k, 7, a ? a.kg || "" : "", st.num);
+            put(r + k, 8, c ? c.thon : "", st.cell); put(r + k, 9, c ? c.ho || "" : "", st.num);
+            put(r + k, 10, c ? Math.max(c.mac, c.chet) || "" : "", st.num); put(r + k, 11, c ? c.kg || "" : "", st.num);
+            if (a) { tot[0] += Math.max(a.mac, a.chet); tot[1] += a.kg; }
+            if (c) { tot[2] += c.ho; tot[3] += Math.max(c.mac, c.chet); tot[4] += c.kg; }
+          }
+          merge(r, 0, r + n - 1, 0, i + 1, st.ctr); merge(r, 3, r + n - 1, 3, x.xa, st.cell); merge(r, 12, r + n - 1, 12, x.trangThai, st.cell);
+          r += n;
+        });
+        if (r > start) { merge(start, 1, r - 1, 1, b.code === "DAI" ? "Dại" : b.code, st.ctr); merge(start, 2, r - 1, 2, loai, st.ctr); }
+        put(r, 0, "", st.tot); merge(r, 1, r, 5, "Tổng", st.tot);
+        put(r, 6, tot[0], st.totNum); put(r, 7, tot[1], st.totNum); put(r, 8, "", st.tot); put(r, 9, tot[2], st.totNum); put(r, 10, tot[3], st.totNum); put(r, 11, tot[4], st.totNum); put(r, 12, "", st.tot);
+      });
+    });
+
+    var pl = bc.phuLuc || {}, tp = pl.tiemPhong || {}, ph = pl.phunPhong || {};
+    // VC Dại
+    if (tp.dai && tp.dai.length) sheet("VC Dại", [6, 20, 12, 12, 16, 16, 14, 18, 3, 18, 18, 18], function (put, merge) {
+      merge(0, 0, 0, 7, "TỔNG HỢP SỐ LIỆU TIÊM PHÒNG VẮC XIN DẠI NĂM " + year, st.title);
+      merge(1, 0, 1, 7, "Ngày cập nhật: " + todayVN, st.sub);
+      ["STT", "Tên xã/ phường", "Loài vật nuôi", "Loại vắc xin", "Tổng đàn trong diện tiêm (con)", "Số được tiêm phòng (con)", "Tỷ lệ tiêm phòng (%)", "Ghi chú"].forEach(function (h, c) { put(3, c, h, st.head); });
+      var sumDan = 0, sumTiem = 0;
+      tp.dai.forEach(function (x, i) {
+        var r = 4 + i;
+        put(r, 0, i + 1, st.ctr); put(r, 1, x.xa, st.cell); put(r, 2, "Chó, mèo", st.ctr); put(r, 3, "Dại", st.ctr);
+        put(r, 4, nOrBlank(x.tongDan), st.num); put(r, 5, nOrBlank(x.daTiem), st.num); put(r, 6, nOrBlank(x.tyLe), st.pct); put(r, 7, x.ghiChu, st.cell);
+        sumDan += Number(x.tongDan) || 0; sumTiem += Number(x.daTiem) || 0;
+      });
+      var rt = 4 + tp.dai.length;
+      merge(rt, 0, rt, 3, "Tổng", st.tot); put(rt, 4, sumDan, st.totNum); put(rt, 5, sumTiem, st.totNum); put(rt, 6, sumDan ? Math.round(sumTiem / sumDan * 10000) / 100 : "", st.pct); put(rt, 7, "", st.tot);
+      var d = (bc.tiemPhong || {}).dai;
+      if (d) { put(3, 9, "Tổng đàn toàn tỉnh", st.head); put(3, 10, "Số liều vc đã tiêm", st.head); put(3, 11, "Tỷ lệ % theo tổng đàn", st.head);
+        put(4, 9, d.tongDan, st.num); put(4, 10, d.tongLieu, st.num); put(4, 11, d.tyLe, st.pct); }
+    });
+    // Tiêm phòng định kỳ đợt 1, 2
+    [1, 2].forEach(function (dot) {
+      var t = tp["dinhKy" + dot]; if (!t || !t.rows || !t.rows.some(function (x) { return x.tongKH || x.tongDaTiem; })) return;
+      var w = [5, 16]; t.loai.forEach(function () { w.push(11, 10); }); w.push(12, 12, 9, 18);
+      sheet("Tiêm phòng định kỳ đợt " + dot, w, function (put, merge) {
+        var nc = w.length;
+        merge(0, 0, 0, nc - 1, "Phụ lục: Số lượng vắc xin tiêm phòng cho đàn gia súc, gia cầm từ nguồn vốn hỗ trợ nông nghiệp của tỉnh đợt " + dot + " năm " + year + " (cập nhật " + todayVN + ")", st.title);
+        var h = ["TT", "Tên xã, phường"]; t.loai.forEach(function (l) { h.push(l + " (liều)", "Đã tiêm"); }); h.push("Tổng liều theo KH", "Đã tiêm", "% theo KH", "Ghi chú");
+        h.forEach(function (x, c) { put(1, c, x, st.head); });
+        var tot = new Array(t.loai.length * 2 + 2).fill(0), r = 2;
+        t.rows.forEach(function (x, i) {
+          put(r, 0, i + 1, st.ctr); put(r, 1, x.xa, st.cell);
+          x.loai.forEach(function (p, k) { put(r, 2 + k * 2, nOrBlank(p[0]), st.num); put(r, 3 + k * 2, nOrBlank(p[1]), st.num); tot[k * 2] += Number(p[0]) || 0; tot[k * 2 + 1] += Number(p[1]) || 0; });
+          var c0 = 2 + t.loai.length * 2;
+          put(r, c0, x.tongKH, st.num); put(r, c0 + 1, x.tongDaTiem, st.num); put(r, c0 + 2, nOrBlank(x.tyLe), st.pct); put(r, c0 + 3, x.ghiChu, st.cell);
+          tot[t.loai.length * 2] += x.tongKH; tot[t.loai.length * 2 + 1] += x.tongDaTiem; r++;
+        });
+        merge(r, 0, r, 1, "Tổng", st.tot);
+        tot.forEach(function (n, k) { put(r, 2 + k, n, st.totNum); });
+        var kh = tot[t.loai.length * 2], dtm = tot[t.loai.length * 2 + 1];
+        put(r, 2 + tot.length, kh ? Math.round(dtm / kh * 10000) / 100 : "", st.pct); put(r, 3 + tot.length, "", st.tot);
+      });
+    });
+    // Phun phòng đợt 1, 2
+    [1, 2].forEach(function (dot) {
+      var rows = ph["dot" + dot]; if (!rows || !rows.length) return;
+      sheet("Phun phòng đợt " + dot, [6, 20, 11, 14, 16, 16, 22], function (put, merge) {
+        merge(0, 0, 0, 6, "TỔNG HỢP SỐ LIỆU PHUN PHÒNG ĐỢT " + dot + " NĂM " + year, st.title);
+        merge(1, 0, 1, 6, "Ngày cập nhật " + todayVN, st.sub);
+        ["STT", "Tên xã/ phường", dot === 1 ? "Vòng phun" : "Vòng đang triển khai", "Số hộ phun", "Diện tích phun (m2)", "Hoá chất được sử dụng (lít)", "Ghi chú"].forEach(function (h, c) { put(3, c, h, st.head); });
+        var t = [0, 0, 0];
+        rows.forEach(function (x, i) {
+          var r = 4 + i;
+          put(r, 0, i + 1, st.ctr); put(r, 1, x.xa, st.cell); put(r, 2, nOrBlank(x.vong), st.ctr);
+          put(r, 3, nOrBlank(x.soHo), st.num); put(r, 4, nOrBlank(x.dienTich), st.num); put(r, 5, nOrBlank(x.hoaChat), st.num); put(r, 6, x.ghiChu, st.cell);
+          t[0] += Number(x.soHo) || 0; t[1] += Number(x.dienTich) || 0; t[2] += Number(x.hoaChat) || 0;
+        });
+        var rt = 4 + rows.length;
+        merge(rt, 0, rt, 2, "Tổng", st.tot); put(rt, 3, t[0], st.totNum); put(rt, 4, t[1], st.totNum); put(rt, 5, t[2], st.totNum); put(rt, 6, "", st.tot);
+      });
+    });
+    if (!wb.SheetNames.length) throw new Error("Không có dữ liệu để lập phụ lục.");
+    var fname = filenameHint || ("Phu_luc_bao_cao_" + bc.tuNgay + "_den_" + bc.denNgay + ".xlsx");
+    return {workbook: wb, filename: fname};
+  }
+
+  root.WebgisBaoCaoMau = {buildLines: buildLines, buildDocx: buildDocx, exportAppendix: exportAppendix, periodTitle: periodTitle};
+})(typeof window !== "undefined" ? window : globalThis);
+
+</script>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
   const startInput = document.getElementById("reportStartDate");
@@ -2684,7 +3162,7 @@ document.addEventListener("DOMContentLoaded", function () {
       title.textContent = "Dự thảo báo cáo – xem và chỉnh sửa trước khi xuất Word";
       title.style.cssText = "font-size:19px;margin:0;";
       const note = document.createElement("p");
-      note.textContent = "Áp dụng cho báo cáo kỳ 10 ngày, tháng, quý và năm. Số liệu dịch bệnh được lấy theo khoảng ngày đã chọn. Tiến độ tiêm phòng và phun khử trùng lấy từ các bảng nguồn hiện có; nếu bảng nguồn không có trường ngày thì số liệu thể hiện tiến độ đang ghi nhận, không khẳng định là số phát sinh riêng trong kỳ. Vui lòng kiểm tra bản dự thảo trước khi xuất Word.";
+      note.textContent = "Các chỗ trong ngoặc vuông [...] cần bổ sung bằng tay; ký hiệu [^1], [^2]... là chú thích cuối trang (nội dung ở cuối dự thảo). Áp dụng cho báo cáo kỳ 10 ngày, tháng, quý và năm. Số liệu dịch bệnh được lấy theo khoảng ngày đã chọn. Tiến độ tiêm phòng và phun khử trùng lấy từ các bảng nguồn hiện có; nếu bảng nguồn không có trường ngày thì số liệu thể hiện tiến độ đang ghi nhận, không khẳng định là số phát sinh riêng trong kỳ. Vui lòng kiểm tra bản dự thảo trước khi xuất Word.";
       note.style.cssText = "font-size:13px;line-height:1.5;margin:0;color:#555;";
       const area = document.createElement("textarea");
       area.value = initialText;
@@ -2696,6 +3174,17 @@ document.addEventListener("DOMContentLoaded", function () {
       const exportBtn = document.createElement("button"); exportBtn.type="button"; exportBtn.textContent="Xác nhận và xuất Word";
       [cancel,exportBtn].forEach(b=>b.style.cssText="padding:10px 16px;border:0;border-radius:6px;cursor:pointer;font-weight:600;");
       exportBtn.style.background="#176b3a"; exportBtn.style.color="#fff"; cancel.style.background="#e8e8e8";
+      if (window.__webgisLastBaoCao && window.WebgisBaoCaoMau) {
+        const appendixBtn = document.createElement("button"); appendixBtn.type = "button"; appendixBtn.textContent = "Xuất phụ lục Excel";
+        appendixBtn.style.cssText = "padding:10px 16px;border:1px solid #176b3a;border-radius:6px;cursor:pointer;font-weight:600;background:#fff;color:#176b3a;";
+        appendixBtn.addEventListener("click", () => {
+          try {
+            const ap = window.WebgisBaoCaoMau.exportAppendix(window.__webgisLastBaoCao);
+            window.XLSX.writeFile(ap.workbook, ap.filename);
+          } catch (apErr) { console.error(apErr); alert("Không tạo được phụ lục Excel: " + (apErr.message || apErr)); }
+        });
+        actions.append(appendixBtn);
+      }
       actions.append(cancel,exportBtn); panel.append(title,note,area,actions); overlay.append(panel); document.body.append(overlay);
       const close = value => { overlay.remove(); resolve(value); };
       cancel.addEventListener("click",()=>close(null));
@@ -2705,7 +3194,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
-  const norm = v => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g,"d").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+  const norm = v => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g,"d").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
   const fmt = n => Number(n || 0).toLocaleString("vi-VN");
   const pick = (row, candidates) => {
     const keys = Object.keys(row || {});
@@ -2772,7 +3261,8 @@ document.addEventListener("DOMContentLoaded", function () {
     try {
       const apiUrl = REPORT_API_URL
         + "?type=report&from=" + encodeURIComponent(fromText)
-        + "&to=" + encodeURIComponent(toText);
+        + "&to=" + encodeURIComponent(toText)
+        + "&kind=" + encodeURIComponent(reportTypeInput?.value || "period");
       const response = await fetch(apiUrl, { method: "GET", cache: "no-store" });
       if (!response.ok) throw new Error("HTTP " + response.status);
       reportData = await response.json();
@@ -3161,17 +3651,31 @@ document.addEventListener("DOMContentLoaded", function () {
       draftLines.push("3. Kế hoạch kỳ tiếp theo");
       draftLines.push("Tiếp tục tăng cường giám sát, phát hiện, khoanh vùng và xử lý ổ dịch; đẩy mạnh tiêm phòng, vệ sinh tiêu độc khử trùng và chăn nuôi an toàn sinh học.");
     }
+    // BÁO CÁO THEO MẪU: nếu API trả "baoCao" thì dựng dự thảo đúng câu chữ mẫu kỳ 10 ngày / tháng.
+    window.__webgisLastBaoCao = reportData.baoCao || null;
+    if (reportData.baoCao && window.WebgisBaoCaoMau) {
+      try {
+        const tplLines = window.WebgisBaoCaoMau.buildLines(reportData.baoCao, reportKind);
+        draftLines.splice(0, draftLines.length, ...tplLines);
+      } catch (tplErr) { console.warn("Không dựng được dự thảo theo mẫu, dùng dự thảo cũ:", tplErr); }
+    } else if (reportData.baoCaoError) {
+      console.warn("API chưa tạo được số liệu báo cáo theo mẫu:", reportData.baoCaoError);
+    }
+    const needGemini = draftLines.some(line => String(line).includes("{{GEMINI_NHAN_DINH}}"));
     // Gọi Gemini phía máy chủ bằng Apps Script; nếu Gemini lỗi vẫn cho phép xuất dự thảo số liệu.
     let geminiAssessment = "CHƯA CÓ NHẬN ĐỊNH GEMINI: phần này chưa được AI xác minh. Cần kiểm tra cấu hình API và rà soát số liệu trước khi phát hành báo cáo.";
-    try {
+    if (needGemini) try {
+      // Gửi gọn: chỉ phần dịch bệnh, tránh URL quá dài.
+      const sec1End = draftLines.findIndex((line, i) => i > 0 && /^2\./.test(String(line)));
+      const compactDiseases = reportData.baoCao ? reportData.baoCao.benh.map(b => ({ten: b.ten, trongKy: {ho: b.trongKy.ho, thon: b.trongKy.thon, xa: b.trongKy.xa, mac: b.trongKy.mac, chet: b.trongKy.chet, kg: b.trongKy.kg}, soSanh: b.soSanh, luyKe: {ho: b.luyKe.ho, thon: b.luyKe.thon, xa: b.luyKe.xa, chet: b.luyKe.chet, kg: b.luyKe.kg}, xaQua21Ngay: b.xaQua21Ngay.length, xaDangCoDich: b.xaDangCoDich.length})) : null;
       const geminiPayload = {
         from: fromText,
         to: toText,
         reportType: reportKind,
         totals: totals,
-        diseases: diseaseStats,
+        diseases: compactDiseases || diseaseStats,
         dataQualityNote: "TTHC và mẫu xét nghiệm chỉ được thống kê khi bản ghi có ngày phù hợp trong khoảng báo cáo; tiêm phòng dại chỉ được thống kê từ bản ghi có ngày thuộc kỳ. Nếu nguồn thiếu ngày hoặc không trả dữ liệu thì phải nêu chưa đủ dữ liệu, không được coi là 0. Phun phòng/tiêm phòng định kỳ chưa có ngày phát sinh trong nguồn thì không được mô tả là số phát sinh trong kỳ.",
-        draft: draftLines.filter(line => line !== "{{GEMINI_NHAN_DINH}}").join("\n")
+        draft: (reportData.baoCao ? draftLines.slice(0, sec1End > 0 ? sec1End : draftLines.length) : draftLines).filter(line => line !== "{{GEMINI_NHAN_DINH}}").join("\n").replace("{{GEMINI_NHAN_DINH}}", "")
       };
       const payloadB64 = btoa(unescape(encodeURIComponent(JSON.stringify(geminiPayload))))
         .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
@@ -3186,7 +3690,7 @@ document.addEventListener("DOMContentLoaded", function () {
     } catch (geminiErr) {
       console.warn("Không gọi được Gemini; tiếp tục tạo dự thảo:", geminiErr);
     }
-    const finalizedLines = draftLines.map(line => line === "{{GEMINI_NHAN_DINH}}" ? geminiAssessment : line);
+    const finalizedLines = draftLines.map(line => line === "{{GEMINI_NHAN_DINH}}" ? geminiAssessment : String(line).replace("{{GEMINI_NHAN_DINH}}", geminiAssessment));
     const draftText = await editReportDraft(finalizedLines.join("\n"));
     if (draftText === null) return;
     const draftParagraphs = draftText.split(/\r?\n/).map(line => {
@@ -3201,7 +3705,18 @@ document.addEventListener("DOMContentLoaded", function () {
     body.splice(0, body.length, ...fixedHeader, ...draftParagraphs, ...fixedFooter);
 
     try {
-      const doc = new Document({sections:[{properties:{page:{size:{width:11906,height:16838},margin:{top:1440,right:1440,bottom:1440,left:1701}}},children:body}]});
+      let doc;
+      if (reportData.baoCao && window.WebgisBaoCaoMau) {
+        // Đúng thể thức mẫu: A4, lề 2-2-3-2 cm, Times New Roman 14, chú thích cuối trang.
+        const bcT = reportData.baoCao, M = window.WebgisBaoCaoMau;
+        const docTitle = reportKind === "period"
+          ? "Tình hình dịch bệnh động vật trên địa bàn tỉnh Điện Biên\n" + M.periodTitle(bcT, reportKind)
+          : "Kết quả thực hiện công tác thú y " + M.periodTitle(bcT, reportKind);
+        const signDate = reportKind === "period" && to ? new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1) : (to || today);
+        doc = M.buildDocx(draftText, {kind: reportKind, title: docTitle, reportDate: signDate, blankDay: reportKind !== "period"});
+      } else {
+        doc = new Document({sections:[{properties:{page:{size:{width:11906,height:16838},margin:{top:1440,right:1440,bottom:1440,left:1701}}},children:body}]});
+      }
       const blob = await Packer.toBlob(doc);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -5480,7 +5995,7 @@ button,.tool-button,.map-control-button{font-weight:750}
   'card-tthc-extra':{title:'TTHC lĩnh vực thú y',types:['detail:GIS_TTHC_TONGHOP']},
   'card-sample-extra':{title:'Mẫu xét nghiệm',types:['detail:GIS_LAYMAU']}
  };
- const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+ const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const clean=v=>String(v??'').replace(/\s+/g,' ').trim();
  async function fetchSource(types){
@@ -5504,7 +6019,7 @@ button,.tool-button,.map-control-button{font-weight:750}
   const headers=[];rows.forEach(r=>Object.keys(r||{}).forEach(k=>{if(!headers.includes(k))headers.push(k)}));
   const data=rows.map(r=>headers.map(h=>r?.[h]??''));
   if(isVaccine){
-   const normHeader=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').toLowerCase().replace(/[_-]+/g,' ');
+   const normHeader=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLowerCase().replace(/[_-]+/g,' ');
    // Ưu tiên tên xã thật; tuyệt đối không chọn ID làm nhãn địa bàn khi có cột Tên xã.
    const cleanHeader=h=>normHeader(h).replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
    const communeHeader=headers.find(h=>/^(ten xa|xa|ten xa phuong|xa phuong|xa phuong ten|commune|commune name)$/.test(cleanHeader(h)))
@@ -5543,7 +6058,7 @@ button,.tool-button,.map-control-button{font-weight:750}
    body.querySelectorAll('[data-vaccine-tab]').forEach(btn=>btn.addEventListener('click',()=>{const id=btn.dataset.vaccineTab;body.querySelectorAll('[data-vaccine-tab]').forEach(b=>{const active=b===btn;b.classList.toggle('active',active);b.setAttribute('aria-selected',active?'true':'false')});body.querySelectorAll('[data-vaccine-pane]').forEach(p=>p.hidden=p.dataset.vaccinePane!==id)}));
   }else {
    // Mẫu xét nghiệm: tách riêng từng bệnh thành một tab, vẫn giữ nguyên toàn bộ cột dữ liệu nguồn.
-   const normCol=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim();
+   const normCol=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim();
    const diseaseHeader=headers.find(h=>/(ten benh|benh dich|loai benh|chi tieu xet nghiem|benh|loai mau|ten mau)/.test(normCol(h)));
    if(isSample){
     // Cấu hình cột hiển thị cho bảng mẫu xét nghiệm (không sửa dữ liệu nguồn).
@@ -5601,6 +6116,7 @@ button,.tool-button,.map-control-button{font-weight:750}
   const cfg=config[key]||{title:card.querySelector('.summary-head b')?.textContent.trim()||'Chi tiết KPI',types:['']};
   const ov=ensureModal(),body=ov.querySelector('#kpiDetailBody'),status=ov.querySelector('#kpiDetailStatus'),download=ov.querySelector('#kpiDetailDownload');
   ov.querySelector('#kpiDetailTitle').textContent='Chi tiết: '+cfg.title;body.innerHTML='<p>Đang tải số liệu trực tiếp từ Google Sheets qua API…</p>';status.textContent='Đang tải dữ liệu nguồn';download.disabled=true;ov.classList.add('open');
+  if(key==='card-phun'){ await openSprayDetails(body,status,download,cfg); return; }
   try{
    const result=await fetchSource(cfg.types);const table=renderTable(body,result.rows,key==='card-vaccine-kpi',key==='card-sample-extra');status.textContent='Nguồn API: '+(result.source||'Google Sheets')+' · '+result.rows.length.toLocaleString('vi-VN')+' dòng';download.disabled=!table.data.length;
    download.onclick=()=>{
@@ -5611,6 +6127,34 @@ button,.tool-button,.map-control-button{font-weight:750}
     window.XLSX.writeFile(wb,norm(cfg.title).replace(/\s+/g,'_')+'.xlsx');
    };
   }catch(e){body.innerHTML='<p style="color:#a12622">Không tải được dữ liệu nguồn từ Google Sheets/API: '+esc(e.message)+'. Kiểm tra nhánh API tương ứng và quyền truy cập của Apps Script.</p>';status.textContent='Không có dữ liệu nguồn';download.disabled=true;}
+ }
+ // Phun phòng: 2 bảng riêng Đợt 1 / Đợt 2 lấy từ TIEN_DO_PHUN_PHONG (API type=phun, type=phun2).
+ async function openSprayDetails(body,status,download,cfg){
+  const cols=['Tên xã/phường','Vòng phun','Số hộ phun','Diện tích phun (m²)','Hóa chất sử dụng (lít)','Ghi chú'];
+  const numCols=new Set(['Số hộ phun','Diện tích phun (m²)','Hóa chất sử dụng (lít)']);
+  const get=async t=>{const r=await fetch(API+'?type='+t+'&_='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();if(j&&j.success===false)throw new Error(j.error||'API lỗi');return Array.isArray(j?.data)?j.data:[];};
+  const fmtN=v=>{const n=Number(v);return v===''||v==null?'—':(Number.isFinite(n)?n.toLocaleString('vi-VN'):String(v));};
+  try{
+   const [d1,d2]=await Promise.all([get('phun'),get('phun2')]);
+   const active=r=>['Vòng phun','Số hộ phun','Diện tích phun (m²)','Hóa chất sử dụng (lít)'].some(c=>Number(r[c])>0)||(String(r['Ghi chú']||'').trim()&&!/chưa/i.test(String(r['Ghi chú'])));
+   const groups=[{id:'d1',label:'Phun phòng đợt 1',rows:d1.filter(active)},{id:'d2',label:'Phun phòng đợt 2',rows:d2.filter(active)}];
+   const tableHtml=g=>{
+    if(!g.rows.length)return '<p class="vaccine-tab-empty">Chưa có xã, phường nào triển khai '+esc(g.label.toLowerCase())+'.</p>';
+    const tot={};numCols.forEach(c=>tot[c]=g.rows.reduce((s,r)=>s+(Number(r[c])||0),0));
+    const head=(g.id==='d2'?cols.map(c=>c==='Vòng phun'?'Vòng đang triển khai':c==='Ghi chú'?'Trạng thái':c):cols);
+    return '<p style="margin:4px 0 8px">'+g.rows.length+'/45 xã, phường đã và đang triển khai; '+g.rows.filter(r=>Number(r['Vòng phun'])>=4||/xong|hoàn thành/i.test(String(r['Ghi chú']))).length+' xã đã phun xong vòng 4/4.</p><div class="vaccine-detail-table-wrap"><table class="kpi-detail-table"><thead><tr><th>STT</th>'+head.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+g.rows.map((r,i)=>'<tr><td>'+(i+1)+'</td>'+cols.map(c=>'<td>'+esc(numCols.has(c)?fmtN(r[c]):(r[c]===''||r[c]==null?'—':String(r[c])))+'</td>').join('')+'</tr>').join('')+'<tr style="font-weight:700"><td></td><td>Tổng</td><td></td>'+[...numCols].map(c=>'<td>'+tot[c].toLocaleString('vi-VN')+'</td>').join('')+'<td></td></tr></tbody></table></div>';
+   };
+   body.innerHTML='<div class="vaccine-detail-tabs" role="tablist" aria-label="Đợt phun phòng">'+groups.map((g,i)=>'<button type="button" class="vaccine-detail-tab'+(i===0?' active':'')+'" role="tab" aria-selected="'+(i===0?'true':'false')+'" data-vaccine-tab="'+g.id+'">'+esc(g.label)+' ('+g.rows.length+' xã)</button>').join('')+'</div>'+groups.map((g,i)=>'<section class="vaccine-detail-pane" data-vaccine-pane="'+g.id+'" '+(i===0?'':'hidden')+'>'+tableHtml(g)+'</section>').join('');
+   body.querySelectorAll('[data-vaccine-tab]').forEach(btn=>btn.addEventListener('click',()=>{const id=btn.dataset.vaccineTab;body.querySelectorAll('[data-vaccine-tab]').forEach(b=>{const a=b===btn;b.classList.toggle('active',a);b.setAttribute('aria-selected',a?'true':'false')});body.querySelectorAll('[data-vaccine-pane]').forEach(p=>p.hidden=p.dataset.vaccinePane!==id)}));
+   status.textContent='Nguồn API: TIEN_DO_PHUN_PHONG · đợt 1: '+groups[0].rows.length+' xã · đợt 2: '+groups[1].rows.length+' xã';
+   download.disabled=false;
+   download.onclick=()=>{
+    if(!window.XLSX||!window.XLSX.utils){status.textContent='Thư viện Excel chưa tải được';return;}
+    const wb=window.XLSX.utils.book_new();
+    groups.forEach(g=>{const ws=window.XLSX.utils.aoa_to_sheet([['STT',...cols],...g.rows.map((r,i)=>[i+1,...cols.map(c=>r[c]??'')])]);window.XLSX.utils.book_append_sheet(wb,ws,g.label.slice(0,31));});
+    window.XLSX.writeFile(wb,'Phun_phong_2_dot.xlsx');
+   };
+  }catch(e){body.innerHTML='<p style="color:#a12622">Không tải được dữ liệu phun phòng: '+esc(e.message)+'.</p>';status.textContent='Không có dữ liệu nguồn';download.disabled=true;}
  }
  function addActions(){document.querySelectorAll('.summary-card').forEach(card=>{
   card.querySelectorAll('.kpi-download,.kpi-actions').forEach(el=>el.remove());
