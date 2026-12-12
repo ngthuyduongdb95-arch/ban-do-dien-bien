@@ -2469,9 +2469,11 @@ body { overflow-x:hidden; overflow-y:auto; background:#f7f8fa; }
           <thead><tr><th>Chỉ tiêu so sánh</th><th id="comparisonYearPrev">01/01–02/10/2025</th><th id="comparisonYearCurrent">01/01–02/10/2026</th><th>Thay đổi (%)</th></tr></thead>
           <tbody>
             <tr><td>Số xã/phường có dịch</td><td id="cmpXaPrev">–</td><td id="cmpXaCurrent">–</td><td id="cmpXaChange">–</td></tr>
-            <tr><td>Số ổ dịch</td><td id="cmpODPrev">–</td><td id="cmpODCurrent">–</td><td id="cmpODChange">–</td></tr>
-            <tr><td>Số mắc bệnh</td><td id="cmpMacPrev">–</td><td id="cmpMacCurrent">–</td><td id="cmpMacChange">–</td></tr>
-            <tr><td>Tổng chết, tiêu hủy</td><td id="cmpTieuHuyPrev">–</td><td id="cmpTieuHuyCurrent">–</td><td id="cmpTieuHuyChange">–</td></tr>
+            <tr><td>Số thôn, bản có dịch</td><td id="cmpThonPrev">–</td><td id="cmpThonCurrent">–</td><td id="cmpThonChange">–</td></tr>
+            <tr><td>Số hộ có dịch</td><td id="cmpHoPrev">–</td><td id="cmpHoCurrent">–</td><td id="cmpHoChange">–</td></tr>
+            <tr id="cmpMacRow"><td>Số con mắc bệnh</td><td id="cmpMacPrev">–</td><td id="cmpMacCurrent">–</td><td id="cmpMacChange">–</td></tr>
+            <tr><td>Tổng chết, tiêu hủy (con)</td><td id="cmpTieuHuyPrev">–</td><td id="cmpTieuHuyCurrent">–</td><td id="cmpTieuHuyChange">–</td></tr>
+            <tr><td>Trọng lượng tiêu hủy (kg)</td><td id="cmpKgPrev">–</td><td id="cmpKgCurrent">–</td><td id="cmpKgChange">–</td></tr>
           </tbody>
         </table>
       </div>
@@ -4070,6 +4072,25 @@ document.addEventListener("DOMContentLoaded", function () {
       const sub=document.querySelector(".comparison-subtitle");
       if(!cfg){ ids.forEach(id=>put(id,"—")); if(sub)sub.textContent="Bảng so sánh chỉ áp dụng khi chọn một lớp dịch bệnh."; return; }
       if(sub)sub.textContent=`So sánh cùng kỳ của ${cfg.label} (01/01 đến ngày cập nhật), đồng bộ theo lớp dữ liệu đang chọn.`;
+      // Số liệu cùng kỳ tính ở máy chủ (API type=cungky): năm hiện tại từ dữ liệu ngày, năm trước từ file theo dõi của năm đó.
+      try{
+        ["cmpXa","cmpThon","cmpHo","cmpMac","cmpTieuHuy","cmpKg"].forEach(k=>{put(k+"Prev","…");put(k+"Current","…");put(k+"Change","");});
+        const res=await fetch('https://script.google.com/macros/s/AKfycbywTnKb7r_FeAd1LCHb9W7OuVoO37Bky2cjNB4fIaLX1Iv8-iB77ad85tQc8_gOGj_P/exec?type=cungky&benh='+encodeURIComponent(key)+'&_='+Date.now(),{cache:'no-store'});
+        const j=await res.json();
+        if(j&&j.success&&j.hienTai){
+          if(selected()!==key)return; // người dùng đã đổi lớp trong lúc tải
+          const cur=j.hienTai,prev=j.cungKy,noPrev=!prev||!prev.banGhi;
+          const vn=d=>{const p=String(d||'').split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:d;};
+          put("comparisonYearCurrent",vn(cur.tu).slice(0,5)+'–'+vn(cur.den));
+          if(prev)put("comparisonYearPrev",vn(prev.tu).slice(0,5)+'–'+vn(prev.den));
+          const pct=(a,b)=>a?(((b-a)/a*100)>0?'+':'')+((b-a)/a*100).toLocaleString('vi-VN',{maximumFractionDigits:1})+'%':(b?'—':'0%');
+          const write=(k,f)=>{const b=Number(cur[f]||0),a=noPrev?null:Number(prev[f]||0);put(k+"Current",fmtCmp(b));put(k+"Prev",a===null?"Chưa có số liệu":fmtCmp(a));put(k+"Change",a===null?"—":pct(a,b));};
+          write("cmpXa","xa");write("cmpThon","thon");write("cmpHo","ho");write("cmpMac","mac");write("cmpTieuHuy","chet");write("cmpKg","kg");
+          const macRow=document.getElementById("cmpMacRow");if(macRow)macRow.style.display=(key==="DTLCP"&&!Number(cur.mac)&&(noPrev||!Number(prev.mac)))?"none":"";
+          if(sub)sub.textContent=`So sánh cùng kỳ của ${cfg.label} (01/01 đến ngày cập nhật).`+(j.ghiChu?' '+j.ghiChu:'');
+          return;
+        }
+      }catch(apiErr){console.warn("API so sánh cùng kỳ lỗi, dùng cách tính cũ:",apiErr);}
       const source=key==="DTLCP"?trendRows:dailyDiseaseRows;
       if(!source.length){ids.forEach(id=>put(id,"Đang tải…"));return;}
       const summarizePeriod=(year)=>{
