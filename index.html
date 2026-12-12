@@ -4090,7 +4090,16 @@ document.addEventListener("DOMContentLoaded", function () {
           if(sub)sub.textContent=`So sánh cùng kỳ của ${cfg.label} (01/01 đến ngày cập nhật).`+(j.ghiChu?' '+j.ghiChu:'');
           return;
         }
-      }catch(apiErr){console.warn("API so sánh cùng kỳ lỗi, dùng cách tính cũ:",apiErr);}
+        // API chưa có chức năng so sánh cùng kỳ (chưa triển khai phiên bản mới): báo rõ, không dùng cách tính cũ vì cho số sai.
+        ["cmpXa","cmpThon","cmpHo","cmpMac","cmpTieuHuy","cmpKg"].forEach(k=>{put(k+"Prev","—");put(k+"Current","—");put(k+"Change","—");});
+        if(sub)sub.textContent="Chưa lấy được số liệu so sánh cùng kỳ: API chưa được cập nhật (cần dán WEBGIS_API.gs mới và Triển khai → Phiên bản mới).";
+        return;
+      }catch(apiErr){
+        console.warn("API so sánh cùng kỳ lỗi:",apiErr);
+        ["cmpXa","cmpThon","cmpHo","cmpMac","cmpTieuHuy","cmpKg"].forEach(k=>{put(k+"Prev","—");put(k+"Current","—");put(k+"Change","—");});
+        if(sub)sub.textContent="Không kết nối được API so sánh cùng kỳ. Vui lòng tải lại trang.";
+        return;
+      }
       const source=key==="DTLCP"?trendRows:dailyDiseaseRows;
       if(!source.length){ids.forEach(id=>put(id,"Đang tải…"));return;}
       const summarizePeriod=(year)=>{
