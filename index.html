@@ -5497,6 +5497,45 @@ html, body { max-width:100%; }
 
 
 <!-- Không ghi cứng KPI bệnh Dại; chỉ hiển thị số liệu do API nguồn trả về. -->
+<script id="kpi-dai-chet-tieuhuy-fix">
+/* KPI Dại lấy CÙNG NGUỒN với bảng "Chi tiết" (sheet GIS_DAI qua API), để số trên thẻ luôn khớp bảng chi tiết:
+   - xã đang có dịch = số dòng có Trạng thái "Đang có dịch"
+   - xã có dịch (lũy kế) = số xã có trong GIS_DAI
+   - Chết, tiêu hủy = tổng "Số con chết" (+ cột tiêu hủy nếu sau này có)
+   Nếu API lỗi thì giữ nguyên số do dashboard tính. */
+(function(){
+  const API='https://script.google.com/macros/s/AKfycbyRuJ9Wfv4HtWjMRT2Hox2-mOhBVRjyqLaHhpQjohPEkfHWNyjM004KgO3o7_4nRJtj/exec';
+  const norm=v=>String(v??'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[đĐ]/g,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const num=v=>{if(typeof v==='number')return Number.isFinite(v)?v:0;const n=Number(String(v??'').replace(/\s/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(/,/g,'.'));return Number.isFinite(n)?n:0;};
+  const pick=(r,test)=>{for(const k of Object.keys(r||{}))if(test(norm(k)))return r[k];return '';};
+  let values=null;
+  function apply(){if(!values)return;Object.entries(values).forEach(([id,v])=>{const el=document.getElementById(id);if(el&&el.textContent!==v)el.textContent=v;});}
+  async function load(){
+    try{
+      const res=await fetch(API+'?type=detail&sheet=GIS_DAI&_='+Date.now(),{cache:'no-store'});
+      const j=await res.json();const rows=(Array.isArray(j?.data)?j.data:[]).filter(r=>String(pick(r,k=>k==='ten xa'||k==='xa'||k==='ten xa phuong')||'').trim());
+      if(!j?.success)return;
+      let dang=0,xa=0,chet=0;
+      rows.forEach(r=>{
+        const st=norm(pick(r,k=>k.includes('trang thai')));
+        if(st.includes('dang co dich'))dang++;
+        if(num(pick(r,k=>k.includes('o dich')))>0||num(pick(r,k=>k.includes('mac')))>0||num(pick(r,k=>k.includes('chet')))>0)xa++;
+        chet+=num(pick(r,k=>k.includes('chet')))+num(pick(r,k=>k.includes('tieu huy')&&!k.includes('chet')));
+      });
+      const f=n=>Number(n).toLocaleString('vi-VN');
+      values={dbDAIDang:f(dang),dbDAIXa:f(xa),dbDAIChet:f(chet),dbDAITieuHuy:f(chet)};
+      apply();
+      const card=document.querySelector('.card-dai');if(card)card.title='Nguồn: GIS_DAI · '+rows.length+' xã';
+    }catch(e){console.warn('KPI Dại: không đọc được GIS_DAI, giữ số của dashboard',e);}
+  }
+  function start(){
+    ['dbDAIDang','dbDAIXa','dbDAIChet','dbDAITieuHuy'].forEach(id=>{const el=document.getElementById(id);if(el)new MutationObserver(apply).observe(el,{childList:true,characterData:true,subtree:true});});
+    load();
+    window.addEventListener('webgis:refresh',load);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
+})();
+</script>
 
 
 <style id="vaccine-kpi-label-emphasis-final">
@@ -6053,9 +6092,48 @@ button,.tool-button,.map-control-button{font-weight:750}
     likely1.forEach(h=>{tabs[0].cols.push(h);assigned.add(h)});likely2.forEach(h=>{tabs[1].cols.push(h);assigned.add(h)});
    }
    const displayCell=(h,v)=>{if(v===null||v===undefined||v==='')return '—';const hn=normHeader(h);if(/ty le|ti le|\(%\)|phan tram|percent|rate/.test(hn)){const n=Number(String(v).trim().replace(',','.'));if(Number.isFinite(n))return (n<=1?n*100:n).toLocaleString('vi-VN',{maximumFractionDigits:2})+'%';}return String(v)};
-   const tableHtml=(cols,tabId)=>{let ordered=cols.slice();if(tabId==='dai'){const herdIdx=ordered.findIndex(h=>/(tong dan cho meo|tong dan trong dien tiem)/i.test(cleanHeader(h)));if(herdIdx>0){const herd=ordered.splice(herdIdx,1)[0];ordered.unshift(herd);}}return ordered.length?'<div class="vaccine-detail-table-wrap"><table class="kpi-detail-table"><thead><tr><th>Xã/phường</th>'+ordered.map(h=>'<th>'+esc(/tong dan cho meo|tong dan trong dien tiem/i.test(cleanHeader(h))?'Tổng đàn':h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(r?.[communeHeader]??'')+'</td>'+ordered.map(h=>'<td>'+esc(displayCell(h,r?.[h]))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'<p class="vaccine-tab-empty">Không có cột dữ liệu phù hợp với mục này trong dữ liệu API.</p>';};
-   body.innerHTML='<div class="vaccine-detail-tabs" role="tablist" aria-label="Nhóm tiêm phòng">'+tabs.map((t,i)=>'<button type="button" class="vaccine-detail-tab'+(i===0?' active':'')+'" role="tab" aria-selected="'+(i===0?'true':'false')+'" data-vaccine-tab="'+t.id+'">'+esc(t.label)+'</button>').join('')+'</div>'+tabs.map((t,i)=>'<section class="vaccine-detail-pane" data-vaccine-pane="'+t.id+'" '+(i===0?'':'hidden')+'>'+tableHtml(t.cols,t.id)+'</section>').join('');
+   // Bảng tiêm phòng gọn: bỏ cột KPI_ và cột kế hoạch (KH), tiêu đề 2 tầng "Vắc xin / Đã tiêm – Tỷ lệ".
+   const vaxSheets=[];
+   const prettyCol=h=>{const raw=String(h).replace(/^﻿/,'').replace(/^TIEM_PHONG_/,'').trim();
+    let m=raw.match(/^(.*?)\s*Đợt\s*\d+\s*-\s*(.+)$/i)||raw.match(/^(VDNC|Dại)\s*-\s*(.+)$/i);
+    if(m){let g=m[1].trim();const sub=m[2].trim();if(/^VDNC$/i.test(g))g='Viêm da nổi cục';else if(/^THT/i.test(g))g='Tụ huyết trùng trâu, bò';else if(/^LMLM/i.test(g))g='Lở mồm long móng';else if(/^Dại$/i.test(g))g='Vắc xin Dại';return {group:g,sub:/tỷ lệ|ty le/i.test(sub)?'Tỷ lệ':(/đã tiêm/i.test(sub)?'Đã tiêm':sub)};}
+    if(/tổng đàn chó mèo|tong dan cho meo/i.test(raw))return {group:'Tổng đàn chó, mèo',sub:''};
+    if(/^Tỷ lệ tiêm Dại/i.test(raw))return {group:'Vắc xin Dại',sub:'Tỷ lệ'};
+    if(/^Ngày cập nhật/i.test(raw))return {group:'Ngày cập nhật',sub:''};
+    if(/^Trạng thái/i.test(raw))return {group:'Trạng thái',sub:''};
+    return {group:raw,sub:''};};
+   const hasVal=v=>v!==''&&v!==null&&v!==undefined;
+   const keepCol=h=>{const raw=String(h).replace(/^﻿/,'').trim(),n=cleanHeader(raw);
+    if(/^kpi/i.test(raw))return false;
+    if(/(^| )kh$/.test(n)||/ke hoach/.test(n)||/cap nhat luc/.test(n))return false;
+    // "Trạng thái Đợt 2" đôi khi chứa số (lỗi nguồn): chỉ giữ khi có chữ
+    if(/trang thai/.test(n))return rows.some(r=>typeof r?.[h]==='string'&&/[a-zà-ỹ]/i.test(r[h]));
+    return rows.some(r=>hasVal(r?.[h]));};
+   const fmtCell=(h,v)=>{if(!hasVal(v))return '—';const hn=normHeader(h);
+    if(/ty le|\(%\)/.test(hn)){const n=Number(String(v).replace(',','.'));if(Number.isFinite(n))return (n<=1.5?n*100:n).toLocaleString('vi-VN',{maximumFractionDigits:1})+'%';}
+    if(/ngay/.test(hn)){const m=String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[3]+'/'+m[2]+'/'+m[1];}
+    if(typeof v==='number'||/^\d+(\.\d+)?$/.test(String(v).trim())){const n=Number(v);return Number.isFinite(n)?n.toLocaleString('vi-VN'):String(v);}
+    return String(v);};
+   const tableHtml=(cols,tabId)=>{
+    const rank=h=>{const n=cleanHeader(h);return /tong dan/.test(n)?0:/ngay cap nhat|trang thai/.test(n)?2:1;};
+    // Tab Dại: luôn kèm cột "Tổng đàn chó mèo" (không thuộc nhóm KPI_).
+    if(tabId==='dai')cols=[...headers.filter(h=>/tong dan cho meo|tong dan trong dien tiem/.test(cleanHeader(h))&&!/^kpi/i.test(String(h).trim())),...cols.filter(h=>!/tong dan/.test(cleanHeader(h)))];
+    const ordered=cols.filter(keepCol).map((h,i)=>({h,i})).sort((a,b)=>rank(a.h)-rank(b.h)||a.i-b.i).map(x=>x.h);
+    if(!ordered.length)return '<p class="vaccine-tab-empty">Chưa có số liệu cho mục này.</p>';
+    const P=ordered.map(prettyCol),groups=[];
+    P.forEach(p=>{const last=groups[groups.length-1];if(p.sub&&last&&last.sub&&last.group===p.group)last.n++;else groups.push({group:p.group,sub:!!p.sub,n:1});});
+    const head1='<tr><th rowspan="2" class="vx-xa">Xã/phường</th>'+groups.map(g=>g.sub?'<th colspan="'+g.n+'" class="vx-group">'+esc(g.group)+'</th>':'<th rowspan="2">'+esc(g.group)+'</th>').join('')+'</tr>';
+    const head2='<tr>'+P.filter(p=>p.sub).map(p=>'<th class="vx-sub">'+esc(p.sub)+'</th>').join('')+'</tr>';
+    const dataCols=ordered.filter(h=>!/ngay cap nhat|trang thai/.test(cleanHeader(h)));
+    const shown=rows.filter(r=>dataCols.some(h=>hasVal(r?.[h])&&Number(r[h])!==0));
+    const tr=shown.map(r=>'<tr><td class="vx-xa">'+esc(r?.[communeHeader]??'')+'</td>'+ordered.map(h=>{const t=fmtCell(h,r?.[h]);return '<td class="'+(/%$/.test(t)||/^[\d.,]+$/.test(t)?'vx-num':'')+'">'+esc(t)+'</td>';}).join('')+'</tr>').join('');
+    vaxSheets.push({name:((tabs.find(t=>t.id===tabId)||{}).label||tabId).slice(0,31),headers:['Xã/phường',...P.map(p=>p.sub?p.group+' - '+p.sub:p.group)],data:shown.map(r=>[r?.[communeHeader]??'',...ordered.map(h=>r?.[h]??'')])});
+    return '<p class="vx-note">'+shown.length+'/'+rows.length+' xã, phường có số liệu</p><div class="vaccine-detail-table-wrap vx-wrap"><table class="kpi-detail-table vx-table"><thead>'+head1+head2+'</thead><tbody>'+tr+'</tbody></table></div>';
+   };
+   const vxStyle='<style id="vx-table-style">.vx-wrap{overflow:auto!important;max-height:62vh}.vx-table{border-collapse:separate!important;border-spacing:0!important;font-size:13px!important;width:auto!important;min-width:100%}.vx-table th{white-space:normal!important;word-break:keep-all!important;overflow-wrap:normal!important;min-width:86px!important;max-width:160px;text-align:center!important;vertical-align:middle!important;padding:8px 10px!important;line-height:1.3!important;background:#eaf3fb!important;color:#1f3b57!important;border-bottom:1px solid #cfdeeb!important;border-right:1px solid #e1eaf2!important}.vx-table th.vx-group{background:#dbeaf7!important}.vx-table th.vx-sub{font-weight:600!important;min-width:80px!important}.vx-table td{padding:7px 10px!important;white-space:nowrap!important;border-bottom:1px solid #eef2f6!important;border-right:1px solid #f2f5f8!important}.vx-table td.vx-num{text-align:right!important;font-variant-numeric:tabular-nums}.vx-table tbody tr:nth-child(even) td{background:#fafcfe}.vx-table .vx-xa{position:sticky;left:0;z-index:2;background:#fff!important;text-align:left!important;min-width:130px!important;font-weight:600}.vx-table thead .vx-xa{background:#eaf3fb!important;z-index:3}.vx-note{margin:6px 0 8px;color:#52616b;font-size:13px}</style>';
+   body.innerHTML=vxStyle+'<div class="vaccine-detail-tabs" role="tablist" aria-label="Nhóm tiêm phòng">'+tabs.map((t,i)=>'<button type="button" class="vaccine-detail-tab'+(i===0?' active':'')+'" role="tab" aria-selected="'+(i===0?'true':'false')+'" data-vaccine-tab="'+t.id+'">'+esc(t.label)+'</button>').join('')+'</div>'+tabs.map((t,i)=>'<section class="vaccine-detail-pane" data-vaccine-pane="'+t.id+'" '+(i===0?'':'hidden')+'>'+tableHtml(t.cols,t.id)+'</section>').join('');
    body.querySelectorAll('[data-vaccine-tab]').forEach(btn=>btn.addEventListener('click',()=>{const id=btn.dataset.vaccineTab;body.querySelectorAll('[data-vaccine-tab]').forEach(b=>{const active=b===btn;b.classList.toggle('active',active);b.setAttribute('aria-selected',active?'true':'false')});body.querySelectorAll('[data-vaccine-pane]').forEach(p=>p.hidden=p.dataset.vaccinePane!==id)}));
+   return {headers,data,sheets:vaxSheets};
   }else {
    // Mẫu xét nghiệm: tách riêng từng bệnh thành một tab, vẫn giữ nguyên toàn bộ cột dữ liệu nguồn.
    const normCol=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim();
