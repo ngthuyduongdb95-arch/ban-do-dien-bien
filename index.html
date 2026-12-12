@@ -6893,28 +6893,107 @@ button,.tool-button,.map-control-button{font-weight:750}
 
 
 <script id="webgisRabiesVaccinationMapLayer">
-/* Lớp bản đồ tỷ lệ tiêm phòng dại theo xã/phường; dữ liệu lấy từ API tiêm phòng hiện có. */
+/* Lớp bản đồ "Tỷ lệ tiêm phòng dại" – vẽ thẳng trên lớp xã của map.js (không chồng lớp phụ):
+   - Đăng ký TIEM_DAI vào layerConfig để chọn lớp hoạt động như các lớp khác (chú giải, nhấn xã, nhãn tên).
+   - Tỷ lệ = Dại - Đã tiêm / Tổng đàn chó mèo (TIEN_DO_TIEM_PHONG, API type=tiemphong).
+   - Màu: ≥80% xanh, 50–79,9% vàng, >0–49,9% cam, 0% đỏ, chưa có số liệu xám. */
 (function(){
  'use strict';
  const API='https://script.google.com/macros/s/AKfycbywTnKb7r_FeAd1LCHb9W7OuVoO37Bky2cjNB4fIaLX1Iv8-iB77ad85tQc8_gOGj_P/exec';
- const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
- const num=v=>{if(v==null||v==='')return NaN;if(typeof v==='number')return Number.isFinite(v)?v:NaN;let s=String(v).trim().replace(/\s/g,'');if(s.includes('.')&&s.includes(','))s=s.replace(/\./g,'').replace(',','.');else if(s.includes(',')&&!s.includes('.'))s=s.replace(',','.');s=s.replace(/%$/,'');let n=Number(s);return Number.isFinite(n)?n:NaN;};
- const get=(r,keys)=>{const entries=Object.entries(r||{});for(const wanted of keys){const k=entries.find(([key,val])=>norm(key)===norm(wanted)&&val!==''&&val!=null);if(k)return k[1];}for(const wanted of keys){const w=norm(wanted);const k=entries.find(([key,val])=>norm(key).includes(w)&&val!==''&&val!=null);if(k)return k[1];}return null;};
- const nameFromFeature=f=>{const p=f?.properties||{};return get(p,['Tên xã','Tên xã/phường','Tên xã phường','TenXa','ten_xa','NAME_3','NAME','name','commune','Xa','Xa_Phuong']);};
- const map=()=>window.__webgisMap;
- let overlay=null, dataByName=new Map(), loaded=false, active=false, retryTimer=null;
- function rateFor(row){let r=num(get(row,['Tỷ lệ tiêm phòng (%)','Tỷ lệ tiêm phòng','Tỷ lệ % theo tổng đàn','Tỷ lệ','Phần trăm tiêm']));if(Number.isFinite(r))return Math.max(0,Math.min(100,r));let herd=num(get(row,['Tổng đàn chó mèo','Tổng đàn trong diện tiêm','Tổng đàn']));let done=num(get(row,['Số được tiêm phòng','Số liều đã tiêm','KPI_Dại - Đã tiêm','Đã tiêm']));return Number.isFinite(herd)&&herd>0&&Number.isFinite(done)?Math.max(0,Math.min(100,done/herd*100)):NaN;}
- function color(v){if(!Number.isFinite(v))return '#b8c0cc';if(v>=80)return '#218c54';if(v>=50)return '#f2c94c';if(v>0)return '#f28c38';return '#d9534f';}
- function popupContent(name,row,rate){const herd=get(row,['Tổng đàn chó mèo','Tổng đàn trong diện tiêm','Tổng đàn']);const done=get(row,['Số được tiêm phòng','Số liều đã tiêm','KPI_Dại - Đã tiêm','Đã tiêm']);return '<div style="min-width:190px;font:13px/1.5 Arial,sans-serif"><b style="font-size:15px;color:#5b21b6">'+String(name||'Chưa xác định').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))+'</b><hr style="margin:5px 0"><div>Tỷ lệ tiêm phòng dại: <b>'+(Number.isFinite(rate)?rate.toFixed(1)+'%':'Chưa có dữ liệu')+'</b></div><div>Đã tiêm: <b>'+(done??'Chưa có dữ liệu')+'</b></div><div>Tổng đàn trong diện tiêm: <b>'+(herd??'Chưa có dữ liệu')+'</b></div></div>';}
- function collectCommunes(m){const out=[];m.eachLayer(l=>{function visit(x){if(!x)return;if(typeof x.eachLayer==='function'&&!(window.L&&x instanceof L.Path)){x.eachLayer(visit);return;}if(x.feature&&x.feature.geometry&&nameFromFeature(x.feature))out.push(x.feature);}visit(l);});const seen=new Set();return out.filter(f=>{const n=norm(nameFromFeature(f));if(!n||seen.has(n))return false;seen.add(n);return true;});}
- function render(){const m=map();if(!m||!window.L)return false;if(overlay&&m.hasLayer(overlay))m.removeLayer(overlay);const features=collectCommunes(m);if(!features.length)return false;overlay=window.L.geoJSON({type:'FeatureCollection',features:features.map(f=>({...f,properties:{...(f.properties||{}),__communeName:nameFromFeature(f)}}))},{style:f=>{const row=dataByName.get(norm(f.properties.__communeName));const rate=row?rateFor(row):NaN;return {color:'#ffffff',weight:1.2,opacity:0.95,fillColor:color(rate),fillOpacity:0.68};},onEachFeature:(f,l)=>{const n=f.properties.__communeName;const row=dataByName.get(norm(n));const rate=row?rateFor(row):NaN;l.bindPopup(popupContent(n,row||{},rate));l.on('mouseover',function(){this.setStyle({weight:2.5,color:'#4c1d95',fillOpacity:.82});});l.on('mouseout',function(){overlay.resetStyle(this);});}});if(active)overlay.addTo(m);return true;}
- async function loadData(){try{const r=await fetch(API+'?type=tiemphong&_='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();const rows=Array.isArray(j?.data)?j.data:[];dataByName.clear();rows.forEach(row=>{const name=get(row,['Tên xã','Tên xã/phường','Tên xã phường','Xã','Xã/phường','Địa bàn','Đơn vị']);if(name)dataByName.set(norm(name),row);});loaded=true;render();}catch(e){console.warn('Không tải được dữ liệu bản đồ tiêm phòng dại:',e);}}
- function toggle(){const m=map();if(!m)return;if(!loaded)loadData();active=document.getElementById('layerSelect')?.value==='TIEM_DAI';if(active){if(!render()){clearTimeout(retryTimer);retryTimer=setTimeout(render,800);}if(overlay&&!m.hasLayer(overlay))overlay.addTo(m);const legendId='rabiesVaccinationLegend';if(!document.getElementById(legendId)){const legend=window.L.control({position:'bottomright'});legend.onAdd=function(){const d=window.L.DomUtil.create('div',legendId);d.id=legendId;d.style.cssText='background:#fff;padding:10px 12px;border-radius:8px;box-shadow:0 1px 6px #0003;font:12px/1.6 Arial;';d.innerHTML='<b>Tỷ lệ tiêm phòng dại</b><br><span style="color:#218c54">■</span> ≥ 80%<br><span style="color:#f2c94c">■</span> 50–79,9%<br><span style="color:#f28c38">■</span> Trên 0–49,9%<br><span style="color:#d9534f">■</span> 0%<br><span style="color:#b8c0cc">■</span> Chưa có dữ liệu';return d;};legend.addTo(m);window.__rabiesVaccinationLegend=legend;}}else{if(overlay&&m.hasLayer(overlay))m.removeLayer(overlay);if(window.__rabiesVaccinationLegend){m.removeControl(window.__rabiesVaccinationLegend);window.__rabiesVaccinationLegend=null;}}}
- function init(){const sel=document.getElementById('layerSelect');if(!sel)return;sel.addEventListener('change',()=>setTimeout(toggle,100));if(sel.value==='TIEM_DAI')toggle();}
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
- window.addEventListener('load',()=>{if(document.getElementById('layerSelect')?.value==='TIEM_DAI')toggle();});
+ const KEY='TIEM_DAI';
+ const CLS=[
+  {id:'hi',  label:'≥ 80%',        color:'#1e8e4e', test:v=>v>=80},
+  {id:'mid', label:'50 – 79,9%',   color:'#f2c230', test:v=>v>=50&&v<80},
+  {id:'low', label:'Trên 0 – 49,9%',color:'#f07f2d', test:v=>v>0&&v<50},
+  {id:'zero',label:'0%',           color:'#d64545', test:v=>v===0},
+  {id:'na',  label:'Chưa có số liệu',color:'#c3cad3', test:v=>!Number.isFinite(v)}
+ ];
+ const norm=v=>String(v??'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[đĐ]/g,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+ const num=v=>{if(v==null||v==='')return NaN;if(typeof v==='number')return Number.isFinite(v)?v:NaN;let t=String(v).trim().replace(/\s/g,'').replace(/%$/,'');if(/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t))t=t.replace(/\./g,'').replace(',','.');else t=t.replace(',','.');const n=Number(t);return Number.isFinite(n)?n:NaN;};
+ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const fmt=n=>Number.isFinite(n)?n.toLocaleString('vi-VN',{maximumFractionDigits:1}):'—';
+ const pick=(r,names)=>{const ks=Object.keys(r||{});for(const n of names){const k=ks.find(x=>norm(x)===norm(n));if(k&&r[k]!==''&&r[k]!=null)return r[k];}return null;};
+ const data=new Map(); let loaded=false, loading=null;
+ function info(name){
+  const r=data.get(norm(name)); if(!r) return {rate:NaN};
+  const done=num(pick(r,['Dại - Đã tiêm','KPI_Dại - Đã tiêm','Số liều đã tiêm'])), herd=num(pick(r,['Tổng đàn chó mèo','KPI_Dại - Tổng đàn chó mèo']));
+  let rate=Number.isFinite(done)&&herd>0?done/herd*100:num(pick(r,['Tỷ lệ tiêm Dại (%)','KPI_Dại - Tỷ lệ (%)']));
+  if(Number.isFinite(rate)&&rate>0&&rate<=1&&!(Number.isFinite(done)&&herd>0))rate*=100;
+  if(!Number.isFinite(done)&&!Number.isFinite(herd)&&!Number.isFinite(rate))rate=NaN;
+  return {rate:Number.isFinite(rate)?Math.min(100,Math.max(0,rate)):NaN,done,herd,ngay:pick(r,['Ngày cập nhật Dại'])};
+ }
+ const clsOf=v=>CLS.find(c=>c.test(v))||CLS[4];
+ async function load(){
+  if(loading)return loading;
+  loading=(async()=>{try{const res=await fetch(API+'?type=tiemphong&_='+Date.now(),{cache:'no-store'});const j=await res.json();const rows=Array.isArray(j)?j:(Array.isArray(j?.data)?j.data:[]);
+   data.clear();rows.forEach(r=>{const n=pick(r,['Xã','Tên xã','Tên xã/phường','Xã/phường']);if(n)data.set(norm(n),r);});loaded=true;
+   if(isActive()&&typeof window.refreshMap==='function')window.refreshMap();}catch(e){console.warn('Bản đồ tiêm phòng dại: chưa tải được số liệu',e);loading=null;}})();
+  return loading;
+ }
+ const isActive=()=>{try{return currentLayer===KEY;}catch(e){return false;}};
+ const nameOf=f=>{try{return typeof getName==='function'?getName(f):'';}catch(e){return '';}};
+ function install(){
+  if(typeof layerConfig==='undefined'||typeof window.getFeatureStyle!=='function'||typeof window.updateLegend!=='function')return false;
+  if(layerConfig[KEY])return true;
+  layerConfig[KEY]={name:'Tỷ lệ tiêm phòng dại',field:'__dai_rate',status:'',outbreak:'',unit:'%',colors:CLS.map(c=>c.color)};
+  const origStyle=window.getFeatureStyle;
+  window.getFeatureStyle=function(feature){
+   if(!isActive())return origStyle.apply(this,arguments);
+   const v=info(nameOf(feature)).rate;
+   return {fillColor:clsOf(v).color,fillOpacity:Number.isFinite(v)?0.88:0.55,color:'#ffffff',weight:1.1,opacity:1};
+  };
+  const origLegend=window.updateLegend;
+  window.updateLegend=function(){
+   if(!isActive())return origLegend.apply(this,arguments);
+   try{if(typeof legendControl!=='undefined'&&legendControl){map.removeControl(legendControl);legendControl=null;}}catch(e){}
+   const ctl=L.control({position:'bottomright'});
+   ctl.onAdd=function(){
+    const d=L.DomUtil.create('div','legend legend-dai');
+    const cnt={};let n=0,sumDone=0,sumHerd=0;
+    try{(geojsonData?.features||[]).forEach(f=>{const x=info(nameOf(f));const c=clsOf(x.rate);cnt[c.id]=(cnt[c.id]||0)+1;n++;if(Number.isFinite(x.done))sumDone+=x.done;if(x.herd>0)sumHerd+=x.herd;});}catch(e){}
+    d.innerHTML='<h4>Tỷ lệ tiêm phòng dại</h4>'+CLS.map(c=>'<div class="legend-row"><i style="background:'+c.color+'"></i><span>'+c.label+(n?' <b style="color:#5b6b7a;font-weight:600">('+(cnt[c.id]||0)+' xã)</b>':'')+'</span></div>').join('')
+     +(sumHerd?'<hr><div style="font-size:12px;color:#334">Toàn tỉnh: <b>'+fmt(sumDone/sumHerd*100)+'%</b> ('+sumDone.toLocaleString('vi-VN')+'/'+sumHerd.toLocaleString('vi-VN')+' con)</div>':'')
+     +(loaded?'':'<div style="font-size:11px;color:#8a96a3;margin-top:4px">Đang tải số liệu…</div>');
+    L.DomEvent.disableClickPropagation(d);return d;};
+   ctl.addTo(map);try{legendControl=ctl;}catch(e){}
+  };
+  if(typeof window.hasData==='function'){const origHas=window.hasData;window.hasData=function(f){return isActive()?Number.isFinite(info(nameOf(f)).rate):origHas.apply(this,arguments);};}
+  if(typeof window.showPanel==='function'){
+   const origPanel=window.showPanel;
+   window.showPanel=function(feature){
+    const out=origPanel.apply(this,arguments);
+    if(isActive()){try{const p=document.getElementById('info-panel');const x=info(nameOf(feature));const c=clsOf(x.rate);
+     const sec='<div class="info-section info-section-dai-rate"><div class="info-section-title"><span class="panel-section-icon" style="background:'+c.color+';color:#fff"><i class="fa-solid fa-syringe"></i></span><span>Tiêm phòng dại</span></div>'
+      +[['Tỷ lệ tiêm',Number.isFinite(x.rate)?fmt(x.rate)+'%':'Chưa có số liệu'],['Đã tiêm',Number.isFinite(x.done)?x.done.toLocaleString('vi-VN')+' liều':'—'],['Tổng đàn chó, mèo',x.herd>0?x.herd.toLocaleString('vi-VN')+' con':'—'],['Mức',c.label],['Cập nhật',x.ngay?String(x.ngay).split('-').reverse().join('/'):'—']]
+       .map(([a,b])=>'<div class="info-row"><div class="info-label">'+esc(a)+'</div><div class="info-value">'+esc(b)+'</div></div>').join('')+'</div>';
+     const anchor=p&&p.querySelector('.info-section');
+     if(anchor)anchor.insertAdjacentHTML('beforebegin',sec);else if(p&&!p.querySelector('.info-section-dai-rate'))p.insertAdjacentHTML('beforeend',sec);}catch(e){}}
+    return out;};
+  }
+  return true;
+ }
+ function onSelect(){
+  const sel=document.getElementById('layerSelect');
+  if(sel&&sel.value===KEY){load();if(typeof window.setLayer==='function'&&!isActive())window.setLayer(KEY);}
+ }
+ function boot(){
+  let tries=0;const t=setInterval(()=>{tries++;if(install()||tries>80){clearInterval(t);
+   const sel=document.getElementById('layerSelect');
+   if(sel){sel.addEventListener('change',()=>setTimeout(onSelect,0));onSelect();}
+   load();}},150);
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
 })();
 </script>
+<style id="webgis-fullscreen-toolbar-compact">
+/* Toàn màn hình: thanh công cụ gọn theo số nút, nền mờ, và đẩy nút phóng to/thu nhỏ của bản đồ xuống dưới để không bị che. */
+.webgis:fullscreen .map-toolbar,.webgis:-webkit-full-screen .map-toolbar,.webgis.map-fullscreen-fallback .map-toolbar{width:auto!important;right:auto!important}
+.webgis:fullscreen .map-actions,.webgis:-webkit-full-screen .map-actions,.webgis.map-fullscreen-fallback .map-actions{
+  width:max-content!important;max-width:100%!important;background:rgba(255,255,255,.82)!important;
+  box-shadow:0 1px 4px rgba(20,35,50,.12)!important;border-color:rgba(215,223,231,.8)!important;backdrop-filter:blur(3px)}
+.webgis:fullscreen .leaflet-top.leaflet-left,.webgis:-webkit-full-screen .leaflet-top.leaflet-left,.webgis.map-fullscreen-fallback .leaflet-top.leaflet-left{top:62px!important}
+.legend-dai h4{margin:0 0 6px}
+</style>
 <style id="custom-colors-ksgm-bbtty">
 /* Phân biệt màu nền KPI Kiểm soát giết mổ và cơ sở buôn bán thuốc thú y */
 .summary-card.card-ksgm,
