@@ -6601,32 +6601,98 @@ button,.tool-button,.map-control-button{font-weight:750}
  }
  function kpiDetailSheetsToBook(sheets,periodText){
   const X=window.XLSX,wb=X.utils.book_new();
-  const bd={style:'thin',color:{rgb:'9DB4C4'}},border={top:bd,bottom:bd,left:bd,right:bd};
-  const stamp=new Date().toLocaleString('vi-VN');
-  sheets.forEach(sh=>{
-   const ncol=Math.max(1,...sh.rows.map(r=>r.length));
-   const aoa=[[sh.title],[[periodText,sh.scope,sh.rows.length?sh.note:'','Xuất lúc '+stamp].filter(Boolean).join(' · ')],[]];
+  const FONT='Times New Roman';
+  const bd={style:'thin',color:{rgb:'8FA9BC'}},border={top:bd,bottom:bd,left:bd,right:bd};
+  const now=new Date(),stamp=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0')+' ngày '+now.toLocaleDateString('vi-VN');
+  const len=v=>{if(v==null||v==='')return 0;if(typeof v==='number')return v.toLocaleString('vi-VN',{maximumFractionDigits:2}).length+1;if(typeof v==='object')return 6;return String(v).length;};
+  const layout=[];
+  sheets.forEach((sh,si)=>{
+   // Chuẩn hóa bảng: ngày ISO → dd/mm/yyyy; cột ID → STT đánh lại; bảng chưa có dòng Tổng thì thêm dòng Tổng cho cột số.
+   if(sh.rows.length&&sh.headRows){
+    sh.rows=sh.rows.map((r,ri)=>ri<sh.headRows?r:r.map(v=>{const m=typeof v==='string'&&v.match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?m[3]+'/'+m[2]+'/'+m[1]:v;}));
+    if(/^id$/i.test(String(sh.rows[0][0]??''))&&sh.headRows===1){sh.rows[0][0]='STT';sh.rows.forEach((r,ri)=>{if(ri>=sh.headRows&&!(sh.total&&sh.total[ri]))r[0]=ri-sh.headRows+1;});}
+    if(!(sh.total||[]).some(Boolean)&&sh.rows.length>sh.headRows+1&&sh.headRows===1){
+     const H=sh.rows[0],body=sh.rows.slice(1),tot=H.map((h,c)=>{const hn=norm(h);if(c===0||/^(stt|id|nam|ky bao cao)$|ngay|ty le/.test(hn))return '';const nums=body.map(r=>r[c]).filter(v=>typeof v==='number');return nums.length&&nums.length>=body.filter(r=>r[c]!==''&&r[c]!=null&&r[c]!=='—').length?nums.reduce((a,b)=>a+b,0):'';});
+     const firstText=H.findIndex((h,c)=>c>0&&body.some(r=>typeof r[c]==='string'&&r[c]!=='—'));
+     if(tot.some(v=>typeof v==='number')){tot[firstText>0?firstText:1]='Tổng';sh.rows.push(tot);sh.total=sh.rows.map((_,i)=>i===sh.rows.length-1);}
+    }
+   }
+   const ncol=sh.rows.length?Math.max(1,...sh.rows.map(r=>r.length)):6;
+   const isDate=c=>sh.rows.slice(sh.headRows).some(r=>/^\d{2}\/\d{2}\/\d{4}$/.test(String(r[c]??'')));
+   // Độ rộng cột theo nội dung: tiêu đề được xuống dòng nên tính theo từ dài nhất / nửa độ dài; dữ liệu theo độ dài thực.
+   const wch=[];
+   for(let c=0;c<ncol;c++){
+    let w=0;
+    sh.rows.forEach((r,ri)=>{const v=r[c];if(ri<sh.headRows){const t=String(v??'');const cs=(sh.merges.find(m=>m.s.r===ri&&m.s.c===c)||{s:{c},e:{c}});const span=cs.e.c-cs.s.c+1;if(span>1)return;w=Math.max(w,Math.max(...t.split(/\s+/).map(x=>x.length),Math.ceil(t.length/2)));}else w=Math.max(w,len(v));});
+    const head=String(sh.rows[0]?.[c]??'');
+    if(/^stt$/i.test(head))w=5;
+    wch.push(sh.rows.length?Math.max(c===0?5:8,Math.min(c===1?24:34,w+2)):16);
+   }
+   const totalW=wch.reduce((a,b)=>a+b,0)||40;
+   const info=[periodText?'Kỳ báo cáo: '+periodText:'',sh.scope||'',[sh.rows.length?sh.note:'','Xuất lúc '+stamp].filter(Boolean).join(' · ')].filter(Boolean);
+   const aoa=[[String(sh.title||'').toUpperCase()],...info.map(t=>[t]),[]];
    const off=aoa.length;
    if(sh.rows.length)sh.rows.forEach(r=>aoa.push(r.map(v=>v&&typeof v==='object'?v.pct:v)));else aoa.push([sh.note||'Chưa có dữ liệu.']);
    const ws=X.utils.aoa_to_sheet(aoa);
-   ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:ncol-1}},{s:{r:1,c:0},e:{r:1,c:ncol-1}},...sh.merges.map(m=>({s:{r:m.s.r+off,c:m.s.c},e:{r:m.e.r+off,c:m.e.c}}))];
+   const full=r=>({s:{r,c:0},e:{r,c:Math.max(ncol-1,0)}});
+   ws['!merges']=[full(0),...info.map((_,k)=>full(k+1)),...(sh.rows.length?[]:[full(off)]),...sh.merges.map(m=>({s:{r:m.s.r+off,c:m.s.c},e:{r:m.e.r+off,c:m.e.c}}))].filter(m=>m.e.c>m.s.c||m.e.r>m.s.r);
    const set=(r,c,st)=>{const a=X.utils.encode_cell({r,c});if(!ws[a])ws[a]={t:'s',v:''};ws[a].s=st;return ws[a];};
-   set(0,0,{font:{name:'Times New Roman',bold:true,sz:14,color:{rgb:'174A35'}}});
-   set(1,0,{font:{name:'Times New Roman',italic:true,sz:11,color:{rgb:'536B7B'}}});
+   set(0,0,{font:{name:FONT,bold:true,sz:14,color:{rgb:'174A35'}},alignment:{horizontal:'center',vertical:'center',wrapText:true}});
+   info.forEach((_,k)=>set(k+1,0,{font:{name:FONT,italic:true,sz:11,color:{rgb:'44596B'}},alignment:{horizontal:k===0?'center':'left',vertical:'center',wrapText:true}}));
+   if(!sh.rows.length)set(off,0,{font:{name:FONT,italic:true,sz:12,color:{rgb:'7A4B00'}},alignment:{horizontal:'center',vertical:'center',wrapText:true}});
+   const dateCols=new Set();for(let c=0;c<ncol;c++)if(isDate(c))dateCols.add(c);
    sh.rows.forEach((r,ri)=>{for(let c=0;c<ncol;c++){
     const head=ri<sh.headRows,tot=sh.total&&sh.total[ri],v=r[c],isNum=typeof v==='number'||(v&&typeof v==='object');
-    const cell=set(ri+off,c,{font:{name:'Times New Roman',sz:12,bold:head||tot,color:{rgb:head?'FFFFFF':'1F2D3A'}},
-     fill:head?{fgColor:{rgb:'287A56'}}:(tot?{fgColor:{rgb:'DDEFE5'}}:undefined),border,
-     alignment:{vertical:'center',wrapText:true,horizontal:head?'center':(c===0?'center':(isNum?'right':'left'))}});
+    const zebra=!head&&!tot&&((ri-sh.headRows)%2===1);
+    const h=head||c===0||dateCols.has(c)||v==='—'?'center':(isNum?'right':'left');
+    const cell=set(ri+off,c,{font:{name:FONT,sz:12,bold:head||tot,color:{rgb:head?'FFFFFF':'1F2D3A'}},
+     fill:head?{fgColor:{rgb:'287A56'}}:(tot?{fgColor:{rgb:'DDEFE5'}}:(zebra?{fgColor:{rgb:'F4F8FB'}}:undefined)),border,
+     alignment:{vertical:'center',wrapText:true,horizontal:h}});
     if(v&&typeof v==='object'){cell.t='n';cell.z='0.0%';}
     else if(typeof v==='number'&&!head)cell.z=Number.isInteger(v)?'#,##0':'#,##0.0#';
    }});
-   ws['!cols']=(sh.widths.length?sh.widths:new Array(ncol).fill(110)).map(w=>({wch:Math.max(6,Math.round(w/7))}));
-   ws['!rows']=[{hpt:24},{hpt:20},{hpt:6},...sh.rows.map((r,i)=>i<sh.headRows?{hpt:36}:{hpt:20})];
-   if(sh.headRows)ws['!freeze']={xSplit:0,ySplit:off+sh.headRows};
+   ws['!cols']=wch.map(w=>({wch:w}));
+   // Chiều cao dòng: dòng thông tin theo độ dài chữ; dòng tiêu đề bảng theo số dòng chữ cần xuống; dòng số liệu để Excel tự giãn.
+   const lines=(t,w)=>Math.max(1,Math.ceil(String(t||'').length/Math.max(8,w*0.95)));
+   const headH=ri=>{let m=1;sh.rows[ri].forEach((v,c)=>{const mg=sh.merges.find(x=>x.s.r===ri&&x.s.c===c);const w=mg?wch.slice(mg.s.c,mg.e.c+1).reduce((a,b)=>a+b,0):wch[c];if(mg&&mg.e.r>mg.s.r)return;m=Math.max(m,lines(v,w));});return Math.min(5,m)*15+8;};
+   ws['!rows']=[{hpt:Math.max(24,lines(aoa[0][0],totalW)*20)},...info.map(t=>({hpt:lines(t,totalW*1.05)*16+4})),{hpt:6},...sh.rows.map((r,ri)=>ri<sh.headRows?{hpt:headH(ri)}:{})];
+   ws['!margins']={left:0.4,right:0.4,top:0.5,bottom:0.5,header:0.25,footer:0.25};
    X.utils.book_append_sheet(wb,ws,sh.name);
+   layout.push({freezeRow:sh.rows.length&&sh.headRows?off+sh.headRows:0,freezeCol:sh.rows.length&&/^stt$/i.test(String(sh.rows[0]?.[0]??''))&&ncol>8?2:0,titleRows:sh.headRows?[off+1,off+sh.headRows]:null,landscape:totalW>95});
   });
+  wb.Workbook={Names:layout.map((l,i)=>l.titleRows?{Name:'_xlnm.Print_Titles',Sheet:i,Ref:"'"+wb.SheetNames[i].replace(/'/g,"''")+"'!$"+l.titleRows[0]+':$'+l.titleRows[1]}:null).filter(Boolean)};
+  wb.__webgisLayout=layout;
   return wb;
+ }
+ /* Bổ sung phần thư viện Excel chưa hỗ trợ: cố định dòng tiêu đề, khổ A4 (ngang khi bảng rộng), in vừa 1 trang chiều ngang. */
+ function webgisXlsxPostProcess(wb,bytes){
+  const X=window.XLSX,L=wb.__webgisLayout||[];
+  const cfb=X.CFB.read(bytes,{type:'array'});
+  cfb.FullPaths.forEach((p,idx)=>{
+   const m=p.match(/xl\/worksheets\/sheet(\d+)\.xml$/);if(!m)return;
+   const l=L[+m[1]-1];if(!l)return;
+   const f=cfb.FileIndex[idx];let xml=new TextDecoder().decode(f.content);
+   if(!/<sheetPr/.test(xml))xml=xml.replace(/(<worksheet[^>]*>)/,'$1<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>');
+   if(l.freezeRow||l.freezeCol){const cell=X.utils.encode_cell({r:l.freezeRow,c:l.freezeCol});
+    const pane='<pane'+(l.freezeCol?' xSplit="'+l.freezeCol+'"':'')+(l.freezeRow?' ySplit="'+l.freezeRow+'"':'')+' topLeftCell="'+cell+'" activePane="'+(l.freezeCol&&l.freezeRow?'bottomRight':l.freezeRow?'bottomLeft':'topRight')+'" state="frozen"/>';
+    xml=xml.replace(/<sheetView workbookViewId="0"\s*\/>/,'<sheetView workbookViewId="0">'+pane+'</sheetView>');}
+   const ps='<pageSetup paperSize="9" orientation="'+(l.landscape?'landscape':'portrait')+'" fitToWidth="1" fitToHeight="0"/>';
+   if(/<pageMargins[^>]*\/>/.test(xml))xml=xml.replace(/(<pageMargins[^>]*\/>)/,'$1'+ps);
+   f.content=new TextEncoder().encode(xml);f.size=f.content.length;
+  });
+  return X.CFB.write(cfb,{fileType:'zip',type:'array'});
+ }
+ if(window.XLSX&&!window.XLSX.__webgisWrapped){
+  const X=window.XLSX,orig=X.writeFile.bind(X);
+  X.writeFile=function(wb,filename,opts){
+   if(!wb||!wb.__webgisLayout)return orig(wb,filename,opts);
+   try{
+    const out=webgisXlsxPostProcess(wb,new Uint8Array(X.write(wb,{type:'array',bookType:'xlsx',cellStyles:true})));
+    const blob=new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename||'Bang_so_lieu.xlsx';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+   }catch(e){console.warn('Không định dạng thêm được file Excel, xuất bản thường:',e);return orig(wb,filename,opts);}
+  };
+  X.__webgisWrapped=true;
  }
  window.webgisKpiDetailWorkbook=async function(periodText,from,to,onProgress){
   if(!window.XLSX||!window.XLSX.utils)throw new Error('Thư viện Excel chưa tải được.');
