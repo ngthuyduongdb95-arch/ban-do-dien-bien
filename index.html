@@ -2272,6 +2272,7 @@ body { overflow-x:hidden; overflow-y:auto; background:#f7f8fa; }
                     <span>Xã có dịch (lũy kế) <b id="dbDTLCPXa">0</b></span>
                     <span>Tiêu hủy <b id="dbDTLCPCon">0</b> con</span>
                     <span>Khối lượng <b id="dbDTLCPKg">0</b> kg</span>
+                    <span>Đã công bố hết dịch <b id="dbDTLCPCongBo">—</b> xã</span>
                 </div>
             </div>
 
@@ -2684,7 +2685,7 @@ body { overflow-x:hidden; overflow-y:auto; background:#f7f8fa; }
         if (monthly) {
           s = label(b).replace(" (DTLCP)", "") + ": từ ngày " + from + " đến ngày " + to;
           s += ky.records ? " xảy ra tại " + nf(ky.ho) + " hộ thuộc " + nf(ky.thon) + " thôn, bản của " + n2(ky.xa) + " xã, phường với " + nf(ky.chet) + " con lợn mắc bệnh và chết, trọng lượng tiêu huỷ " + nf(ky.kg) + " kg" : " không phát sinh ổ dịch mới";
-          s += "; Luỹ kế từ đầu năm đến nay, dịch bệnh xảy ra tại " + nf(lk.ho) + " hộ của " + nf(lk.thon) + " thôn, bản thuộc " + n2(lk.xa) + " xã, phường với tổng số lợn mắc bệnh và tiêu hủy là " + nf(lk.chet) + " con, trọng lượng " + nf(lk.kg) + " kg, đến thời điểm hiện tại có " + n2(q21) + "/" + n2(lk.xa) + " xã đã qua 21 ngày không phát sinh lợn mắc bệnh.";
+          s += "; Luỹ kế từ đầu năm đến nay, dịch bệnh xảy ra tại " + nf(lk.ho) + " hộ của " + nf(lk.thon) + " thôn, bản thuộc " + n2(lk.xa) + " xã, phường với tổng số lợn mắc bệnh và tiêu hủy là " + nf(lk.chet) + " con, trọng lượng " + nf(lk.kg) + " kg, đến thời điểm hiện tại có " + n2(q21) + "/" + n2(lk.xa) + " xã đã qua 21 ngày không phát sinh lợn mắc bệnh" + ((b.xaCongBoHetDich || []).length ? ", trong đó " + n2(b.xaCongBoHetDich.length) + " xã đã công bố hết dịch (" + list(b.xaCongBoHetDich) + ")" : "") + ".";
         } else {
           s = label(b) + ": ";
           if (ky.records) {
@@ -2695,7 +2696,8 @@ body { overflow-x:hidden; overflow-y:auto; background:#f7f8fa; }
             s += ".";
           } else s += "trong kỳ không phát sinh ổ dịch mới.";
           s += " Lũy kế từ " + lkFrom + " đến nay dịch bệnh xảy ra tại " + nf(lk.ho) + " hộ chăn nuôi ở " + nf(lk.thon) + " thôn bản, thuộc " + n2(lk.xa) + " xã, phường với tổng số lợn mắc bệnh và tiêu hủy trên địa bàn tỉnh là " + nf(lk.chet) + " con, tổng trọng lượng " + nf(lk.kg) + " kg.";
-          s += " Đến thời điểm hiện tại, " + n2(q21) + " xã đã qua 21 ngày không phát sinh dịch bệnh[, trong đó có ... xã (...) đã công bố hết dịch].";
+          var cb = b.xaCongBoHetDich || [];
+          s += " Đến thời điểm hiện tại, " + n2(q21) + " xã đã qua 21 ngày không phát sinh dịch bệnh" + (cb.length ? ", trong đó có " + n2(cb.length) + " xã (" + list(cb) + ") đã công bố hết dịch" : "") + ".";
           s += " (Chi tiết theo phụ lục 01 đính kèm).";
         }
         L.push(s);
@@ -5508,6 +5510,20 @@ html, body { max-width:100%; }
 
 
 <!-- Không ghi cứng KPI bệnh Dại; chỉ hiển thị số liệu do API nguồn trả về. -->
+<script id="kpi-dtlcp-cong-bo-het-dich">
+/* KPI DTLCP: số xã đã công bố hết dịch (cột "CB hết dịch" sheet Sum, API đã gắn vào trạng thái GIS_DTLCP). */
+(function(){
+  const API='https://script.google.com/macros/s/AKfycbyRuJ9Wfv4HtWjMRT2Hox2-mOhBVRjyqLaHhpQjohPEkfHWNyjM004KgO3o7_4nRJtj/exec';
+  async function load(){try{
+    const r=await fetch(API+'?type=detail&sheet=GIS_DTLCP&_='+Date.now(),{cache:'no-store'});const j=await r.json();
+    const rows=Array.isArray(j?.data)?j.data:[];if(!j?.success)return;
+    const list=rows.filter(x=>/công bố hết dịch/i.test(String(x['Trạng thái']||'')));
+    const el=document.getElementById('dbDTLCPCongBo');if(el)el.textContent=String(list.length);
+    const card=document.querySelector('.card-dtlcp');if(card&&list.length)card.title='Đã công bố hết dịch: '+list.map(x=>x['Tên xã']).join(', ');
+  }catch(e){console.warn('KPI DTLCP công bố hết dịch:',e);}}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',load);else load();
+})();
+</script>
 <script id="kpi-dai-chet-tieuhuy-fix">
 /* KPI Dại lấy CÙNG NGUỒN với bảng "Chi tiết" (sheet GIS_DAI qua API), để số trên thẻ luôn khớp bảng chi tiết:
    - xã đang có dịch = số dòng có Trạng thái "Đang có dịch"
@@ -6048,7 +6064,7 @@ button,.tool-button,.map-control-button{font-weight:750}
  const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const clean=v=>String(v??'').replace(/\s+/g,' ').trim();
- const VX_CSS='<style id="vx-table-style">.vx-wrap{overflow:auto!important;max-height:62vh;border:1px solid #d9e4ee;border-radius:8px}.vx-table{border-collapse:separate!important;border-spacing:0!important;font-size:13px!important;table-layout:fixed!important;width:max-content!important;min-width:100%}.vx-table th{white-space:normal!important;word-break:keep-all!important;overflow-wrap:normal!important;text-align:center!important;vertical-align:middle!important;padding:8px 6px!important;line-height:1.3!important;background:#eaf3fb!important;color:#1f3b57!important;border-bottom:1px solid #cfdeeb!important;border-right:1px solid #dde7f0!important;font-weight:700!important}.vx-table th.vx-group{background:#dbeaf7!important;white-space:nowrap!important}.vx-table th.vx-sub{font-weight:600!important}.vx-table td{padding:7px 12px!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #eef2f6!important;border-right:1px solid #f0f4f8!important;text-align:right!important;font-variant-numeric:tabular-nums}.vx-table td.vx-c{text-align:center!important}.vx-table tbody tr:nth-child(even) td{background:#fafcfe}.vx-table tbody tr:hover td{background:#f1f7fd!important}.vx-table .vx-stt{position:sticky;left:0;z-index:2;background:#fff!important;text-align:center!important;color:#52616b}.vx-table .vx-xa{position:sticky;left:52px;z-index:2;background:#fff!important;text-align:left!important;font-weight:600;border-right:1px solid #d9e4ee!important}.vx-table thead .vx-stt,.vx-table thead .vx-xa{background:#eaf3fb!important;z-index:5}.vx-table thead th{position:sticky!important;top:0;z-index:3}.vx-table thead tr:nth-child(2) th{top:var(--vx-row1,37px)}.vx-table tr.vx-total td{font-weight:700!important;background:#eef5fb!important;border-top:2px solid #b9cfe3!important}.vx-note{margin:6px 0 8px;color:#52616b;font-size:13px}</style>';
+ const VX_CSS='<style id="vx-table-style">.vx-wrap{overflow:auto!important;max-height:62vh;border:1px solid #d9e4ee;border-radius:8px}.vx-table{border-collapse:separate!important;border-spacing:0!important;font-size:13px!important;table-layout:fixed!important;width:max-content!important;min-width:100%}.vx-table th{white-space:normal!important;word-break:keep-all!important;overflow-wrap:normal!important;text-align:center!important;vertical-align:middle!important;padding:8px 6px!important;line-height:1.3!important;background:#eaf3fb!important;color:#1f3b57!important;border-bottom:1px solid #cfdeeb!important;border-right:1px solid #dde7f0!important;font-weight:700!important}.vx-table th.vx-group{background:#dbeaf7!important;white-space:nowrap!important}.vx-table th.vx-sub{font-weight:600!important}.vx-table td{padding:7px 12px!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #eef2f6!important;border-right:1px solid #f0f4f8!important;text-align:right!important;font-variant-numeric:tabular-nums}.vx-table td.vx-c{text-align:center!important}.vx-table tbody tr:nth-child(even) td{background:#fafcfe}.vx-table tbody tr:hover td{background:#f1f7fd!important}.vx-table .vx-stt{position:sticky;left:0;z-index:2;background:#fff!important;text-align:center!important;color:#52616b}.vx-table .vx-xa{position:sticky;left:52px;z-index:2;background:#fff!important;text-align:left!important;font-weight:600;border-right:1px solid #d9e4ee!important}.vx-table thead .vx-stt,.vx-table thead .vx-xa{background:#eaf3fb!important;z-index:5}.vx-table thead th{position:sticky!important;top:0;z-index:3}.vx-table thead tr:nth-child(2) th{top:var(--vx-row1,37px)}.vx-table tr.vx-total td{font-weight:700!important;background:#eef5fb!important;border-top:2px solid #b9cfe3!important}.vx-note{margin:6px 0 8px;color:#52616b;font-size:13px}.vx-table td.vx-cb{color:#0b6b3a!important;font-weight:700}</style>';
  // Độ rộng cột: STT 52px, xã 160px, cột số 104px, ngày/trạng thái 112px.
  const vxColgroup=widths=>'<colgroup>'+widths.map(w=>'<col style="width:'+w+'px">').join('')+'</colgroup>';
  async function fetchSource(types){
@@ -6214,7 +6230,23 @@ button,.tool-button,.map-control-button{font-weight:750}
    const communeHeader=headers.find(h=>/^(ten xa|xa|ten xa phuong|xa phuong|xa phuong ten|dia ban xa|commune|commune name)$/.test(normCol(h)))
      || headers.find(h=>/(^| )(ten xa|xa phuong|commune)( |$)/.test(normCol(h)));
    const orderedHeaders=communeHeader?[communeHeader,...headers.filter(h=>h!==communeHeader)]:headers;
-   body.innerHTML='<div style="overflow:auto;max-height:62vh"><table class="kpi-detail-table"><thead><tr>'+orderedHeaders.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+orderedHeaders.map(h=>'<td>'+esc(r?.[h]??'')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+   // STT + dòng tổng; ẩn cột ID/STT gốc (đã có STT mới); số có dấu chấm ngàn, ngày dạng dd/mm/yyyy.
+   const cols=orderedHeaders.filter(h=>!/^(id|stt|tt)$/.test(normCol(h)));
+   const kindOf=h=>{const n=normCol(h);if(h===communeHeader)return 'xa';if(/trang thai|tinh trang/.test(n))return 'status';if(/^ngay|ngay /.test(n)||/thoi gian/.test(n))return 'date';if(/so ngay|ty le|nam|ky bao cao/.test(n))return 'num-nosum';
+     return rows.some(r=>{const v=r?.[h];return v!==''&&v!=null&&!Number.isFinite(Number(String(v).replace(',','.')));})?'text':'num';};
+   const kinds=cols.map(kindOf);
+   const fmtV=(v,k)=>{if(v===''||v==null)return '—';if(k==='date'){const m=String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'/'+m[2]+'/'+m[1]:String(v);}
+     if(k==='num'||k==='num-nosum'){const n=Number(String(v).replace(',','.'));return Number.isFinite(n)?n.toLocaleString('vi-VN',{maximumFractionDigits:2}):String(v);}return String(v);};
+   const totals=cols.map((h,i)=>{const k=kinds[i];
+     if(k==='num')return rows.reduce((a,r)=>a+(Number(String(r?.[h]??'').replace(',','.'))||0),0).toLocaleString('vi-VN',{maximumFractionDigits:2});
+     if(k==='status'){const c={};rows.forEach(r=>{const t=String(r?.[h]??'').trim();if(t)c[t]=(c[t]||0)+1;});return Object.entries(c).map(([t,n])=>n+' '+t.toLowerCase()).join(' · ');}
+     return '';});
+   const cls=k=>k==='xa'?'vx-xa':(k==='num'||k==='num-nosum')?'vx-num':'vx-c';
+   const widths=[52,...kinds.map(k=>k==='xa'?160:k==='status'?150:k==='date'?120:k==='text'?180:110)];
+   body.innerHTML=VX_CSS+'<p class="vx-note">'+rows.length+' xã, phường</p><div class="vaccine-detail-table-wrap vx-wrap"><table class="kpi-detail-table vx-table">'+vxColgroup(widths)+'<thead><tr><th class="vx-stt">STT</th>'+cols.map((h,i)=>'<th'+(kinds[i]==='xa'?' class="vx-xa"':'')+'>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'
+     +rows.map((r,ri)=>'<tr><td class="vx-stt">'+(ri+1)+'</td>'+cols.map((h,i)=>'<td class="'+cls(kinds[i])+(kinds[i]==='status'&&/công bố hết dịch/i.test(String(r?.[h]??''))?' vx-cb':'')+'">'+esc(fmtV(r?.[h],kinds[i]))+'</td>').join('')+'</tr>').join('')
+     +'<tr class="vx-total"><td class="vx-stt"></td>'+cols.map((h,i)=>'<td class="'+(kinds[i]==='xa'?'vx-xa':kinds[i]==='status'?'vx-c':'vx-num')+'"'+(kinds[i]==='status'?' style="white-space:normal!important"':'')+'>'+esc(kinds[i]==='xa'?'Tổng':totals[i])+'</td>').join('')+'</tr></tbody></table></div>';
+   return {headers:['STT',...cols],data:[...rows.map((r,ri)=>[ri+1,...cols.map(h=>r?.[h]??'')]),['','Tổng',...totals.slice(1)]]};
   }
   return {headers,data};
  }
