@@ -7070,6 +7070,29 @@ button,.tool-button,.map-control-button{font-weight:750}
 </style>
 
 
+<script id="webgis-trangthai-21-ngay">
+/* Trạng thái dịch theo NGÀY HÔM NAY: dữ liệu tổng hợp (GIS_TONGHOP) có thể còn ghi "Đang có dịch" từ lần chạy cũ.
+   Xã có ngày phát sinh cuối cách hôm nay từ 21 ngày trở lên → hiển thị "Đã qua 21 ngày" (không đổi "Đã công bố hết dịch"). */
+(function(){
+ const P=['DTLCP','CGC','VDNC','DAI'];
+ const toD=v=>{if(v==null||v==='')return null;if(v instanceof Date)return isNaN(v)?null:new Date(v.getFullYear(),v.getMonth(),v.getDate());const t=String(v).trim();
+  if(/\dT\d/.test(t)){const x=new Date(t);return isNaN(x)?null:new Date(x.getFullYear(),x.getMonth(),x.getDate());}
+  let m=t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(m)return new Date(+m[1],+m[2]-1,+m[3]);m=t.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/);if(m)return new Date(+m[3],+m[2]-1,+m[1]);return null;};
+ const nrm=v=>String(v??'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[đĐ]/g,'d').toLowerCase();
+ function fix(){
+  let data;try{data=typeof sheetData!=='undefined'?sheetData:null;}catch(e){data=null;}
+  if(!data)return;const rows=Array.isArray(data)?data:Object.values(data);let changed=false;
+  const now=new Date(),today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  rows.forEach(r=>{if(!r||r.__wg21)return;r.__wg21=1;
+   P.forEach(p=>{const ks=p+'_Trạng thái';if(!(ks in r)||nrm(r[ks]).indexOf('dang co dich')<0)return;
+    const d=toD(r[p+'_Ngày cuối'])||toD(r[p+'_Số ngày']);if(!d)return;
+    const days=Math.floor((today-d)/86400000);if(days>=21){r[ks]='Đã qua 21 ngày';changed=true;}});
+  });
+  if(changed){try{if(typeof calculateDamageRanges==='function')calculateDamageRanges();if(typeof refreshMap==='function')refreshMap();}catch(e){}}
+ }
+ setInterval(fix,1500);
+})();
+</script>
 <script id="webgis-map-palette">
 /* BẢNG MÀU BẢN ĐỒ (ColorBrewer – cảm nhận đều, thân thiện người mù màu, in đen trắng vẫn phân biệt được mức):
    - Dịch bệnh = gam nóng/cảnh báo, mỗi bệnh một họ màu riêng, nhạt → đậm theo mức thiệt hại.
@@ -7139,7 +7162,7 @@ button,.tool-button,.map-control-button{font-weight:750}
  const css=document.createElement('style');
  css.textContent=`
   .map-label-wrap{background:none!important;border:0!important}
-  .map-label-x{display:block;white-space:nowrap;text-align:center;color:#2b3a46;font-weight:500;letter-spacing:0;pointer-events:none;
+  .map-label-x{display:block;white-space:nowrap;text-align:center;color:#000000;font-weight:500;letter-spacing:0;pointer-events:none;
    text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 1px #fff}`;
  document.head.appendChild(css);
  const ok=()=>typeof map!=='undefined'&&map&&typeof geojsonData!=='undefined'&&geojsonData&&typeof L!=='undefined';
@@ -7335,7 +7358,7 @@ button,.tool-button,.map-control-button{font-weight:750}
   // 5) tên xã
   try{labelLayer.eachLayer(m=>{if(!m.getLatLng)return;const ic=m.options.icon&&m.options.icon.options||{},tmp=document.createElement('div');tmp.innerHTML=ic.html||'';const sp=tmp.querySelector('span');const txt=(tmp.textContent||'').trim();if(!txt)return;
    const fs=parseFloat(sp&&sp.style.fontSize)||11;const [x,y]=P(m.getLatLng());g.font='500 '+fs+'px Arial, sans-serif';g.textAlign='center';g.textBaseline='middle';
-   g.lineWidth=3;g.strokeStyle='rgba(255,255,255,.95)';g.lineJoin='round';g.strokeText(txt,x,y);g.fillStyle='#2b3a46';g.fillText(txt,x,y);});}catch(e){}
+   g.lineWidth=3;g.strokeStyle='rgba(255,255,255,.95)';g.lineJoin='round';g.strokeText(txt,x,y);g.fillStyle='#000000';g.fillText(txt,x,y);});}catch(e){}
   // 6) chú giải + thước tỷ lệ (khung HTML không bị biến đổi nên chụp riêng được)
   if(typeof html2canvas==='function'){
    for(const node of [...el.querySelectorAll('.leaflet-control .legend, .leaflet-control.legend, .leaflet-control-scale')]){
