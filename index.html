@@ -7138,10 +7138,9 @@ button,.tool-button,.map-control-button{font-weight:750}
  'use strict';
  const css=document.createElement('style');
  css.textContent=`
-  .leaflet-tile-pane{filter:saturate(.2) brightness(1.08) contrast(.9);opacity:.6}
   .map-label-wrap{background:none!important;border:0!important}
-  .map-label-x{display:block;white-space:nowrap;text-align:center;color:#13212c;font-weight:700;letter-spacing:.1px;pointer-events:none;
-   text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,1px 1px 0 #fff,-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff}`;
+  .map-label-x{display:block;white-space:nowrap;text-align:center;color:#26343f;font-weight:600;letter-spacing:0;pointer-events:none;
+   text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 1px #fff}`;
  document.head.appendChild(css);
  const ok=()=>typeof map!=='undefined'&&map&&typeof geojsonData!=='undefined'&&geojsonData&&typeof L!=='undefined';
  // Điểm đặt nhãn: trọng tâm vòng ngoài lớn nhất; nếu rơi ra ngoài xã thì dùng tâm khung bao.
@@ -7163,7 +7162,7 @@ button,.tool-button,.map-control-button{font-weight:750}
   anchorCache.set(f,res);return res;
  }
  const ctx=document.createElement('canvas').getContext('2d');
- const fontSize=z=>z>=11?15:z>=10?14:z>=9?13:12;
+ const fontSize=z=>z>=11?13:z>=10?12.5:z>=9?12:11;
  let casing=null,casingData=null;
  function drawCasing(){
   if(!ok())return;
@@ -7179,7 +7178,7 @@ button,.tool-button,.map-control-button{font-weight:750}
   if(typeof labelLayer==='undefined'||!labelLayer){try{labelLayer=L.layerGroup().addTo(map);}catch(e){return;}}
   labelLayer.clearLayers();
   const z=map.getZoom();if(z<8)return;
-  const fs=fontSize(z);ctx.font='700 '+fs+'px Arial, sans-serif';
+  const fs=fontSize(z);ctx.font='600 '+fs+'px Arial, sans-serif';
   const val=f=>{try{const cfg=layerConfig[currentLayer]||{},row=getRow(f);const n=Number(String(row&&cfg.field?row[cfg.field]:0).replace(/[^\d.-]/g,''));return isFinite(n)?n:0;}catch(e){return 0;}};
   const items=[];
   geojsonData.features.forEach(f=>{
@@ -7286,7 +7285,8 @@ button,.tool-button,.map-control-button{font-weight:750}
   boundLayer=geojsonLayer;
  }
  // Theo yêu cầu: không dùng khung tên bản đồ, mũi tên Bắc và ô thông tin khi rê chuột.
- function tick(){if(!ok())return;try{drawMask();}catch(e){}}
+ // Giữ nguyên nền bản đồ gốc: không phủ mờ vùng ngoài tỉnh.
+ function tick(){}
  let n=0;const t=setInterval(()=>{n++;tick();if(n>40)clearInterval(t);},300);
  document.addEventListener('change',e=>{if(e.target&&e.target.id==='layerSelect')setTimeout(tick,350);});
  // Khi map.js vẽ lại lớp xã thì gắn lại nhãn thông tin.
