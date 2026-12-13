@@ -7139,7 +7139,7 @@ button,.tool-button,.map-control-button{font-weight:750}
  const css=document.createElement('style');
  css.textContent=`
   .map-label-wrap{background:none!important;border:0!important}
-  .map-label-x{display:block;white-space:nowrap;text-align:center;color:#26343f;font-weight:600;letter-spacing:0;pointer-events:none;
+  .map-label-x{display:block;white-space:nowrap;text-align:center;color:#2b3a46;font-weight:500;letter-spacing:0;pointer-events:none;
    text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 1px #fff}`;
  document.head.appendChild(css);
  const ok=()=>typeof map!=='undefined'&&map&&typeof geojsonData!=='undefined'&&geojsonData&&typeof L!=='undefined';
@@ -7162,7 +7162,7 @@ button,.tool-button,.map-control-button{font-weight:750}
   anchorCache.set(f,res);return res;
  }
  const ctx=document.createElement('canvas').getContext('2d');
- const fontSize=z=>z>=11?13:z>=10?12.5:z>=9?12:11;
+ const fontSize=z=>z>=11?12:z>=10?11.5:z>=9?11:10.5;
  let casing=null,casingData=null;
  function drawCasing(){
   if(!ok())return;
@@ -7178,7 +7178,7 @@ button,.tool-button,.map-control-button{font-weight:750}
   if(typeof labelLayer==='undefined'||!labelLayer){try{labelLayer=L.layerGroup().addTo(map);}catch(e){return;}}
   labelLayer.clearLayers();
   const z=map.getZoom();if(z<8)return;
-  const fs=fontSize(z);ctx.font='600 '+fs+'px Arial, sans-serif';
+  const fs=fontSize(z);ctx.font='500 '+fs+'px Arial, sans-serif';
   const val=f=>{try{const cfg=layerConfig[currentLayer]||{},row=getRow(f);const n=Number(String(row&&cfg.field?row[cfg.field]:0).replace(/[^\d.-]/g,''));return isFinite(n)?n:0;}catch(e){return 0;}};
   const items=[];
   geojsonData.features.forEach(f=>{
@@ -7194,16 +7194,17 @@ button,.tool-button,.map-control-button{font-weight:750}
   const hit=r=>placed.some(q=>!(r.x2+pad<q.x1||r.x1-pad>q.x2||r.y2+pad<q.y1||r.y1-pad>q.y2));
   items.forEach(it=>{
    const w=Math.ceil(ctx.measureText(it.name).width)+6,h=fs+4,p=map.latLngToContainerPoint(it.ll);
-   const tries=[[0,0],[0,-h],[0,h],[w*0.55,0],[-w*0.55,0],[0,-2*h],[0,2*h]];
-   for(const [dx,dy] of tries){
-    const r={x1:p.x+dx-w/2,x2:p.x+dx+w/2,y1:p.y+dy-h/2,y2:p.y+dy+h/2};
-    if(r.x2<0||r.y2<0||r.x1>size.x||r.y1>size.y)break;
-    if(hit(r))continue;
-    placed.push(r);
+   // Xã có số liệu (đã có dịch / có hoạt động) LUÔN có tên: thử các vị trí quanh tâm xã, chọn chỗ không đè;
+   // nếu chỗ nào cũng vướng thì đặt ở vị trí ít đè nhất.
+   const tries=[[0,0],[0,-h],[0,h],[w*0.55,0],[-w*0.55,0],[w*0.5,-h],[-w*0.5,-h],[w*0.5,h],[-w*0.5,h],[0,-2*h],[0,2*h]];
+   const ov=r=>placed.reduce((a,q)=>a+Math.max(0,Math.min(r.x2,q.x2)-Math.max(r.x1,q.x1))*Math.max(0,Math.min(r.y2,q.y2)-Math.max(r.y1,q.y1)),0);
+   let pick=null,best=Infinity;
+   for(const [dx,dy] of tries){const r={x1:p.x+dx-w/2,x2:p.x+dx+w/2,y1:p.y+dy-h/2,y2:p.y+dy+h/2,dx,dy};if(!hit(r)){pick=r;break;}const o=ov(r);if(o<best){best=o;pick=r;}}
+   if(pick){const dx=pick.dx,dy=pick.dy;
+    placed.push(pick);
     const ll=map.containerPointToLatLng([p.x+dx,p.y+dy]);
     labelLayer.addLayer(L.marker(ll,{interactive:false,keyboard:false,pane:map.getPane('mapLabels')?'mapLabels':'markerPane',
      icon:L.divIcon({className:'map-label-wrap',html:'<span class="map-label-x" style="font-size:'+fs+'px">'+String(it.name).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))+'</span>',iconSize:[w,h],iconAnchor:[w/2,h/2]})}));
-    break;
    }
   });
  }
@@ -7237,7 +7238,12 @@ button,.tool-button,.map-control-button{font-weight:750}
  css.textContent=`
   .leaflet-overlay-pane svg{filter:drop-shadow(0 2px 3px rgba(20,35,50,.28))}
   .leaflet-provinceMask-pane svg{filter:none}
-  @media (prefers-reduced-motion:no-preference){.leaflet-diseaseMarkers-pane path{animation:wgPulse 2.2s ease-in-out infinite}}
+  @media (prefers-reduced-motion:no-preference){body:not(.wg-no-pulse) .leaflet-diseaseMarkers-pane path{animation:wgPulse 2.2s ease-in-out infinite}}
+  .wg-pulse-btn{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid #cfd8df;border-radius:8px;padding:5px 9px;cursor:pointer;
+   font:600 12px/1.2 "Segoe UI",Roboto,Arial,sans-serif;color:#2b3a46;box-shadow:0 1px 4px rgba(20,35,50,.12)}
+  .wg-pulse-btn .dot{width:10px;height:10px;border-radius:50%;background:#E00000;border:2px solid #fff;box-shadow:0 0 0 1px #E00000}
+  .wg-pulse-btn.off{color:#7a8894}.wg-pulse-btn.off .dot{background:#c9d1d8;box-shadow:0 0 0 1px #c9d1d8}
+  .wg-export-hide{display:none!important}
   @keyframes wgPulse{0%,100%{stroke-width:2.5px;stroke-opacity:1}50%{stroke-width:7px;stroke-opacity:.45}}
   .wg-map-title{background:rgba(255,255,255,.94);border:1px solid #d7e0e7;border-radius:10px;padding:7px 11px;box-shadow:0 2px 8px rgba(20,35,50,.12);
    font:12px/1.35 "Segoe UI",Roboto,Arial,sans-serif;color:#40525f;max-width:300px}
@@ -7286,7 +7292,99 @@ button,.tool-button,.map-control-button{font-weight:750}
  }
  // Theo yêu cầu: không dùng khung tên bản đồ, mũi tên Bắc và ô thông tin khi rê chuột.
  // Giữ nguyên nền bản đồ gốc: không phủ mờ vùng ngoài tỉnh.
- function tick(){}
+ // Nút bật/tắt chấm đỏ nhấp nháy (ghi nhớ lựa chọn trên máy).
+ let pulseCtl=null;
+ const getPulse=()=>{try{return localStorage.getItem('wgPulse')!=='off';}catch(e){return true;}};
+ function applyPulse(on){document.body.classList.toggle('wg-no-pulse',!on);const b=pulseCtl&&pulseCtl.getContainer()&&pulseCtl.getContainer().querySelector('.wg-pulse-btn');if(b){b.classList.toggle('off',!on);b.lastChild.textContent=on?' Chấm đỏ nháy: Bật':' Chấm đỏ nháy: Tắt';}}
+ function tick(){
+  if(!ok()||pulseCtl)return;
+  pulseCtl=L.control({position:'topleft'});
+  pulseCtl.onAdd=()=>{const d=L.DomUtil.create('div','wg-pulse-wrap');d.innerHTML='<button type="button" class="wg-pulse-btn" title="Bật/tắt hiệu ứng nhấp nháy của chấm đỏ xã đang có dịch"><span class="dot"></span><span> Chấm đỏ nháy: Bật</span></button>';
+   L.DomEvent.disableClickPropagation(d);d.querySelector('button').addEventListener('click',()=>{const on=!getPulse();try{localStorage.setItem('wgPulse',on?'on':'off');}catch(e){}applyPulse(on);});return d;};
+  pulseCtl.addTo(map);applyPulse(getPulse());
+ }
+ // TẢI ẢNH BẢN ĐỒ: ảnh 863 × 691 px, thu gọn vừa khung tỉnh, kèm chú giải; ẩn nút phóng to, thanh công cụ, nút bật/tắt.
+ const EXPORT_W=863,EXPORT_H=691;
+ /* Vẽ ảnh bản đồ trực tiếp lên canvas (html2canvas đặt lệch các lớp Leaflet sau khi phóng to/thu nhỏ):
+    nền (ô ảnh tải lại có CORS), viền tỉnh, các xã đúng màu đang hiển thị, chấm đỏ, tên xã, chú giải và thước tỷ lệ. */
+ async function drawMapCanvas(el,W,H,noTiles){
+  const SC=2,cv=document.createElement('canvas');cv.width=W*SC;cv.height=H*SC;const g=cv.getContext('2d');g.scale(SC,SC);
+  g.fillStyle='#FFFFFF';g.fillRect(0,0,W,H);
+  const box=el.getBoundingClientRect();
+  // 1) nền bản đồ
+  const tiles=noTiles?[]:[...el.querySelectorAll('.leaflet-tile-pane img.leaflet-tile')].filter(t=>t.complete&&t.naturalWidth&&getComputedStyle(t.parentElement.parentElement).opacity!=='0');
+  const loadImg=src=>new Promise(res=>{const im=new Image();im.crossOrigin='anonymous';im.onload=()=>res(im);im.onerror=()=>res(null);im.src=src;setTimeout(()=>res(null),6000);});
+  const imgs=await Promise.all(tiles.map(t=>loadImg(t.src)));
+  tiles.forEach((t,k)=>{const im=imgs[k];if(!im)return;const r=t.getBoundingClientRect();try{g.globalAlpha=Number(getComputedStyle(t).opacity)||1;g.drawImage(im,r.left-box.left,r.top-box.top,r.width,r.height);}catch(e){}});
+  g.globalAlpha=1;
+  const P=ll=>{const p=map.latLngToContainerPoint(ll);return [p.x,p.y];};
+  const rings=l=>{const out=[];const walk=a=>{if(!a||!a.length)return;if(a[0]&&typeof a[0].lat==='number')out.push(a);else a.forEach(walk);};walk(l.getLatLngs());return out;};
+  const path=rs=>{g.beginPath();rs.forEach(r=>{r.forEach((ll,i)=>{const [x,y]=P(ll);i?g.lineTo(x,y):g.moveTo(x,y);});g.closePath();});};
+  const layers=[];try{geojsonLayer.eachLayer(l=>layers.push(l));}catch(e){}
+  // 2) viền tỉnh + bóng đổ
+  g.save();g.shadowColor='rgba(20,35,50,.28)';g.shadowBlur=4;g.shadowOffsetY=2;
+  layers.forEach(l=>{path(rings(l));g.strokeStyle='#3a4752';g.globalAlpha=.7;g.lineWidth=2.2;g.lineJoin='round';g.stroke();});
+  g.restore();g.globalAlpha=1;
+  // 3) các xã
+  layers.forEach(l=>{const o=l.options||{};path(rings(l));
+   if(o.fill!==false){g.globalAlpha=o.fillOpacity==null?.2:o.fillOpacity;g.fillStyle=o.fillColor||o.color||'#3388ff';g.fill('evenodd');}
+   if(o.stroke!==false&&o.weight){g.globalAlpha=o.opacity==null?1:o.opacity;g.strokeStyle=o.color||'#fff';g.lineWidth=o.weight;g.lineJoin='round';g.stroke();}
+   g.globalAlpha=1;});
+  // 4) chấm đỏ xã đang có dịch
+  try{diseaseMarkerLayer.eachLayer(m=>{if(!m.getLatLng)return;const o=m.options||{},[x,y]=P(m.getLatLng()),r=o.radius||4.5;g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle=o.fillColor||'#E00000';g.fill();g.lineWidth=o.weight||2;g.strokeStyle=o.color||'#fff';g.stroke();});}catch(e){}
+  // 5) tên xã
+  try{labelLayer.eachLayer(m=>{if(!m.getLatLng)return;const ic=m.options.icon&&m.options.icon.options||{},tmp=document.createElement('div');tmp.innerHTML=ic.html||'';const sp=tmp.querySelector('span');const txt=(tmp.textContent||'').trim();if(!txt)return;
+   const fs=parseFloat(sp&&sp.style.fontSize)||11;const [x,y]=P(m.getLatLng());g.font='500 '+fs+'px Arial, sans-serif';g.textAlign='center';g.textBaseline='middle';
+   g.lineWidth=3;g.strokeStyle='rgba(255,255,255,.95)';g.lineJoin='round';g.strokeText(txt,x,y);g.fillStyle='#2b3a46';g.fillText(txt,x,y);});}catch(e){}
+  // 6) chú giải + thước tỷ lệ (khung HTML không bị biến đổi nên chụp riêng được)
+  if(typeof html2canvas==='function'){
+   for(const node of [...el.querySelectorAll('.leaflet-control .legend, .leaflet-control.legend, .leaflet-control-scale')]){
+    if(node.closest('.wg-export-hide'))continue;
+    try{const r=node.getBoundingClientRect();if(!r.width)continue;const shot=await html2canvas(node,{backgroundColor:null,scale:SC,logging:false});g.drawImage(shot,r.left-box.left,r.top-box.top,r.width,r.height);}catch(e){}
+   }
+  }
+  // xuất đúng kích thước yêu cầu
+  const out=document.createElement('canvas');out.width=W;out.height=H;const go=out.getContext('2d');go.imageSmoothingQuality='high';go.drawImage(cv,0,0,W,H);
+  try{out.toDataURL();}catch(e){ // ô nền không cho phép xuất (CORS): vẽ lại không có nền
+   if(noTiles)throw e;
+   return drawMapCanvas(el,W,H,true);
+  }
+  return out;
+ }
+ async function exportFixed(){
+  const el=document.getElementById('map');if(!el||typeof html2canvas!=='function'||!ok()){alert('Chưa sẵn sàng công cụ xuất ảnh.');return;}
+  const btn=document.getElementById('btnExport');if(btn)btn.classList.add('loading');
+  const keep={w:el.style.width,h:el.style.height,minW:el.style.minWidth,flex:el.style.flex,center:map.getCenter(),zoom:map.getZoom()};
+  const hideSel='.leaflet-control-zoom,.wg-pulse-wrap,.map-toolbar,.map-actions,.leaflet-control-attribution';
+  const hidden=[...document.querySelectorAll(hideSel)].filter(x=>el.contains(x)||x.closest('.main-map'));
+  const wasPulse=!document.body.classList.contains('wg-no-pulse');
+  try{
+   document.body.classList.add('wg-no-pulse');
+   ['width','height','min-width','max-width','min-height','max-height','flex'].forEach(p=>keep['css_'+p]=[el.style.getPropertyValue(p),el.style.getPropertyPriority(p)]);
+   el.style.setProperty('width',EXPORT_W+'px','important');el.style.setProperty('height',EXPORT_H+'px','important');
+   el.style.setProperty('min-width',EXPORT_W+'px','important');el.style.setProperty('max-width',EXPORT_W+'px','important');
+   el.style.setProperty('min-height',EXPORT_H+'px','important');el.style.setProperty('max-height',EXPORT_H+'px','important');el.style.setProperty('flex','0 0 auto','important');
+   keep.snap=map.options.zoomSnap;map.options.zoomSnap=0.1;
+   map.invalidateSize(false);
+   try{const b=(typeof geojsonLayer!=='undefined'&&geojsonLayer)?geojsonLayer.getBounds():L.geoJSON(geojsonData).getBounds();map.fitBounds(b,{paddingTopLeft:[20,20],paddingBottomRight:[230,20],animate:false});}catch(e){}
+   try{window.renderLabels();}catch(e){}
+   hidden.forEach(x=>x.classList.add('wg-export-hide'));
+   await new Promise(r=>setTimeout(r,1500)); // chờ nền bản đồ tải xong ô ảnh
+   const c=await drawMapCanvas(el,EXPORT_W,EXPORT_H);
+   const a=document.createElement('a');let L0='';try{L0=currentLayer;}catch(e){}
+   a.download='Ban_do_'+(L0||'WebGIS')+'_'+new Date().toISOString().slice(0,10)+'.png';a.href=c.toDataURL('image/png');document.body.appendChild(a);a.click();a.remove();
+  }catch(err){console.warn('Lỗi xuất ảnh:',err);alert('Không xuất được ảnh. Nếu đang dùng nền vệ tinh, hãy chuyển sang nền đường phố hoặc nền trắng rồi tải lại.');}
+  finally{
+   hidden.forEach(x=>x.classList.remove('wg-export-hide'));
+   ['width','height','min-width','max-width','min-height','max-height','flex'].forEach(p=>{const v=keep['css_'+p];if(v&&v[0])el.style.setProperty(p,v[0],v[1]);else el.style.removeProperty(p);});
+   if(keep.snap!=null)map.options.zoomSnap=keep.snap;
+   map.invalidateSize(false);map.setView(keep.center,keep.zoom,{animate:false});try{window.renderLabels();}catch(e){}
+   if(wasPulse&&getPulse())document.body.classList.remove('wg-no-pulse');
+   if(btn)btn.classList.remove('loading');
+  }
+ }
+ window.exportMapImage=exportFixed;
+ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('#btnExport');if(!b)return;e.preventDefault();e.stopImmediatePropagation();exportFixed();},true);
  let n=0;const t=setInterval(()=>{n++;tick();if(n>40)clearInterval(t);},300);
  document.addEventListener('change',e=>{if(e.target&&e.target.id==='layerSelect')setTimeout(tick,350);});
  // Khi map.js vẽ lại lớp xã thì gắn lại nhãn thông tin.
