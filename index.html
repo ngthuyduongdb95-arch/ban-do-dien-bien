@@ -5121,11 +5121,11 @@ body{overflow:auto !important; min-height:100vh; height:auto !important;}
     const safeFrom=from.replace(/-/g,''),safeTo=to.replace(/-/g,'');
     // Báo cáo tháng/quý: xuất đủ các bảng "Chi tiết" của mọi KPI, mỗi bảng một sheet (giống hệt bảng trên web).
     const kindSel=(document.getElementById('reportType')||{}).value;
-    if((kindSel==='month'||kindSel==='quarter')&&typeof window.webgisKpiDetailWorkbook==='function'){
+    if((kindSel==='month'||kindSel==='quarter'||kindSel==='period')&&typeof window.webgisKpiDetailWorkbook==='function'){
       const tD=parseISODate(to);
       const label=(kindSel==='month'?'Báo cáo tháng '+(tD?(tD.getMonth()+1)+'/'+tD.getFullYear():''):'Báo cáo quý '+(tD?['I','II','III','IV'][Math.floor(tD.getMonth()/3)]+'/'+tD.getFullYear():''))+' (từ '+dateLabel(from)+' đến '+dateLabel(to)+')';
-      const kb=await window.webgisKpiDetailWorkbook(label,from,to);
-      window.XLSX.writeFile(kb,'Bang_chi_tiet_KPI_'+(kindSel==='month'?'thang':'quy')+'_'+safeFrom+'_den_'+safeTo+'.xlsx');
+      const kb=await window.webgisKpiDetailWorkbook(kindSel==='period'?'Báo cáo kỳ (từ '+dateLabel(from)+' đến '+dateLabel(to)+')':label,from,to,null,kindSel==='period'?['card-dtlcp','card-cgc','card-vdnc','card-dai','card-vaccine-kpi','card-phun']:null);
+      window.XLSX.writeFile(kb,'Bang_so_lieu_'+(kindSel==='month'?'thang':kindSel==='quarter'?'quy':'ky')+'_'+safeFrom+'_den_'+safeTo+'.xlsx');
       return;
     }
     window.XLSX.writeFile(sourceBook,'Bang_so_lieu_KPI_theo_nguon_'+safeFrom+'_den_'+safeTo+'.xlsx');
@@ -5204,7 +5204,7 @@ body{overflow:auto !important; min-height:100vh; height:auto !important;}
   }
   function openAppendixPreview(from,to){
     const modal=ensureAppendixPreviewModal();
-    modal.querySelector('#appendixPreviewRange').textContent=`Khoảng báo cáo: ${dateLabel(from)} – ${dateLabel(to)} · gồm phát sinh trong kỳ và lũy kế nếu nguồn dữ liệu có hỗ trợ`;
+    modal.querySelector('#appendixPreviewRange').textContent=`Khoảng báo cáo: ${dateLabel(from)} – ${dateLabel(to)} · `+(__appendixPreviewWorkbook&&__appendixPreviewWorkbook.__webgisLayout?'chỉ gồm số liệu phát sinh trong khoảng ngày đã chọn':'gồm phát sinh trong kỳ và lũy kế nếu nguồn dữ liệu có hỗ trợ');
     const tabs=modal.querySelector('#appendixPreviewTabs'); tabs.replaceChildren();
     (__appendixPreviewWorkbook?.SheetNames||[]).forEach((name,i)=>{
       const btn=document.createElement('button');btn.type='button';btn.className='appendix-preview-tab'+(i===0?' active':'');btn.dataset.sheet=name;btn.textContent=name;btn.setAttribute('role','tab');btn.setAttribute('aria-selected',i===0?'true':'false');
@@ -6481,7 +6481,7 @@ button,.tool-button,.map-control-button{font-weight:750}
     - KSGM: số con giết mổ theo xã trong các tháng thuộc kỳ. TTHC: theo ngày trả kết quả. Mẫu XN: theo ngày lấy mẫu.
     - Tiêm phòng, phun phòng: nguồn chỉ lưu tiến độ cộng dồn (không lưu theo ngày) nên xuất tiến độ lũy kế, có ghi chú rõ.
     - Cơ sở buôn bán thuốc: danh sách hiện hành. */
- async function collectAllKpiDetailSheets(from,to,onProgress){
+ async function collectAllKpiDetailSheets(from,to,onProgress,onlyKeys){
   const ov=ensureModal(),body=ov.querySelector('#kpiDetailBody');
   const prevVis=ov.style.visibility;ov.style.visibility='hidden';
   const out=[],used=new Set();
@@ -6512,7 +6512,8 @@ button,.tool-button,.map-control-button{font-weight:750}
      .filter(r=>r.ma&&inR(pd(r.ngay)));}catch(e){dich=[];}
   }
   const dichPartial=!ky;
-  const keys=Object.keys(config).filter(k=>k!=='card-drug'); // Bỏ bảng cơ sở buôn bán thuốc thú y khỏi file báo cáo tháng/quý.
+  const ORDER=['card-dtlcp','card-cgc','card-vdnc','card-dai','card-vaccine-kpi','card-phun','card-ksgm','card-sample-extra','card-tthc-extra'];
+  const keys=Object.keys(config).filter(k=>k!=='card-drug'&&(!onlyKeys||onlyKeys.includes(k))).sort((a,b)=>(ORDER.indexOf(a)+1||99)-(ORDER.indexOf(b)+1||99)); // Thứ tự: dịch bệnh → tiêm → phun → giết mổ → mẫu → TTHC. // Bỏ bảng cơ sở buôn bán thuốc thú y; báo cáo kỳ chỉ gồm dịch bệnh + tiêm, phun.
   const scrape=(root,key,cfg,scope,force)=>{
    const note0=root.querySelector('.vx-note');const tables=[...root.querySelectorAll('table')];
    if(!tables.length){out.push({name:sheetName(cfg.title),title:cfg.title,note:String(root.textContent||'').replace(/\s+/g,' ').trim()||'Không có số liệu.',scope,rows:[],headRows:0,merges:[],widths:[]});return;}
@@ -6551,14 +6552,14 @@ button,.tool-button,.map-control-button{font-weight:750}
      if(DIS[key]){
       const code=DIS[key],recs=(dich||[]).filter(r=>r.ma===code);
       if(dichPartial&&code!=='DTLCP'){out.push({name:sheetName(cfg.title),title:cfg.title,note:'Chưa lọc được theo ngày: '+(kyErr||'API chưa cập nhật')+'. Cần triển khai WEBGIS_API.gs bản mới (Triển khai → Phiên bản mới).',scope:kyText,rows:[],headRows:0,merges:[],widths:[]});continue;}
-      let st={};try{const cur=await fetchSource(cfg.types);cur.rows.forEach(r=>{const x=r['Tên xã']||r['Tên xã/phường']||r['Xã'];const k=Object.keys(r).find(h=>/trạng thái/i.test(h));if(x&&k)st[norm(x)]=r[k];});}catch(e){}
+      // Không kèm trạng thái hiện tại: bảng chỉ gồm số phát sinh trong kỳ.
       const by={};
       recs.forEach(r=>{const k=norm(r.xa);if(!k)return;const a=by[k]||(by[k]={xa:r.xa,thon:new Set(),ho:new Set(),soHo:0,mac:0,chet:0,kg:0,d1:null,d2:null});
        const kt=k+'|'+String(r.thon||'').toLowerCase().replace(/\s+/g,' ').trim();if(r.thon)a.thon.add(kt);if(r.ho)a.ho.add(kt+'|'+String(r.ho).toLowerCase().replace(/\s+/g,' ').trim());else a.soHo+=Number(r.soHo)||0;
        a.mac+=Number(r.mac)||0;a.chet+=Number(r.chet)||0;a.kg+=Number(r.kg)||0;const d=pd(r.ngay);if(d){if(!a.d1||d<a.d1)a.d1=d;if(!a.d2||d>a.d2)a.d2=d;}});
       const list=Object.values(by).sort((a,b)=>a.xa.localeCompare(b.xa,'vi'));
       const showMac=list.some(a=>a.mac>0)||code!=='DTLCP';
-      const rows=list.map(a=>{const o={'Tên xã':a.xa,'Trạng thái hiện tại':st[norm(a.xa)]||'','Số thôn, bản':a.thon.size,'Số hộ':a.ho.size+a.soHo};
+      const rows=list.map(a=>{const o={'Tên xã':a.xa,'Số thôn, bản':a.thon.size,'Số hộ':a.ho.size+a.soHo};
        if(showMac)o['Số con mắc']=a.mac;o['Số con chết, tiêu hủy']=a.chet;o['Trọng lượng (kg)']=Math.round(a.kg);o['Ngày phát sinh đầu']=a.d1?iso(a.d1):'';o['Ngày phát sinh cuối']=a.d2?iso(a.d2):'';return o;});
       renderRows(key,cfg,rows,kyText,'Không có ổ dịch phát sinh trong kỳ.');
      }else if(key==='card-ksgm'){
@@ -6581,7 +6582,7 @@ button,.tool-button,.map-control-button{font-weight:750}
        const dVN=x=>{const m=String(x||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'/'+m[2]+'/'+m[1]:'—';};
        const th=(t,cs,rs,cls)=>'<th'+(cs>1?' colspan="'+cs+'"':'')+(rs>1?' rowspan="'+rs+'"':'')+(cls?' class="'+cls+'"':'')+'>'+esc(t)+'</th>';
        const td=(v,cls)=>'<td class="'+(cls||'vx-num')+'">'+esc(v)+'</td>';
-       const scopeTD='Nguồn: biểu mẫu xã gửi ('+(TD.nguon||[]).join(', ')+') theo dấu thời gian'+((TD.tongHop||[]).length?' và sheet tổng hợp của tỉnh (cập nhật '+[...new Set(TD.tongHop.map(t=>dVN(t.ngay)))].join(', ')+')':'')+'. "Lũy kế" = số báo đến hết ngày '+vn(T)+'; "Trong kỳ" = phần tăng so với trước ngày '+vn(F);
+       const scopeTD='Số phát sinh trong kỳ = số xã báo đến hết ngày '+vn(T)+' trừ số xã đã báo trước ngày '+vn(F)+' (nguồn: biểu mẫu '+(TD.nguon||[]).join(', ')+((TD.tongHop||[]).length?'; sheet tổng hợp của tỉnh cập nhật '+[...new Set(TD.tongHop.map(t=>dVN(t.ngay)))].join(', '):'')+')';
        const put=(label,title,head,rowsHtml,totHtml,note,widths)=>{
         const tmp=document.createElement('div');
         tmp.innerHTML='<p class="vx-note">'+esc(note)+'</p><table class="vx-table"><colgroup>'+widths.map(w=>'<col style="width:'+w+'px">').join('')+'</colgroup><thead>'+head+'</thead><tbody>'+rowsHtml+(totHtml?'<tr class="vx-total">'+totHtml+'</tr>':'')+'</tbody></table>';
@@ -6589,44 +6590,53 @@ button,.tool-button,.map-control-button{font-weight:750}
         scrape(tmp,key,cfg,scopeTD,{label,title});
        };
        const R=TD.rows;
+       // CHỈ số phát sinh trong kỳ: phần tăng giữa lần báo cuối trước kỳ và lần báo cuối trong kỳ; xã không có phát sinh không liệt kê.
+       const upd=r=>{const d=r.cuoi.ngay;return d&&d>=iso(F)?dVN(d):'—';};
+       const doneIn=(r,f)=>r.cuoi[f]==='Đã hoàn thành'&&r.dau[f]!=='Đã hoàn thành'&&upd(r)!=='—'?'✓':'';
+       const mk=(label,title,cols,rowsData,note)=>{ // cols: [{h,get,num}]
+        if(!rowsData.length){out.push({name:sheetName(label),title,note:'Không có số liệu phát sinh trong kỳ.',scope:scopeTD,rows:[],headRows:0,merges:[],widths:[]});return;}
+        const tot=cols.map(c=>c.num?rowsData.reduce((a,r)=>a+(Number(c.get(r))||0),0):null);
+        const head='<tr>'+th('STT')+th('Xã/phường')+cols.map(c=>th(c.h)).join('')+'</tr>';
+        const body=rowsData.map((r,i)=>'<tr>'+td(i+1,'vx-stt')+td(r.xa,'vx-xa')+cols.map(c=>{const v=c.get(r);return c.num?td(fmt(v)):td(v||'—','vx-c');}).join('')+'</tr>').join('');
+        const totHtml='<td class="vx-stt"></td><td class="vx-xa">Tổng</td>'+cols.map((c,i)=>c.num?td(fmt(tot[i])):(c.count?td(rowsData.filter(r=>c.get(r)).length+' xã','vx-c'):'<td></td>')).join('');
+        put(label,title,head,body,totHtml,note(rowsData),[52,150,...cols.map(c=>c.num?105:130)]);
+       };
        if(key==='card-vaccine-kpi'){
-        // Đợt 1 đã kết thúc trước khi có biểu mẫu → giữ bảng lũy kế.
-        const fake=document.createElement('div');fake.className='summary-card '+key;await openDetails(fake);
-        scrape(body,key,cfg,lkText,{onlyPane:'dot1',label:'Tiêm định kỳ đợt 1',title:'Tiêm phòng vắc xin – Tiêm định kỳ đợt 1'});
-        // Đợt 2
+        // Mỗi loại vắc xin: số liều tiêm trong kỳ và tỷ lệ % so kế hoạch (số tiêm trong kỳ / kế hoạch cả đợt của xã).
+        // Dòng Tổng: % = tổng tiêm trong kỳ / tổng kế hoạch toàn tỉnh.
+        const pctN=(a,b)=>Number(b)>0?(Math.round(a/b*1000)/10).toLocaleString('vi-VN')+'%':'—';
+        const grouped=(label,title,groups,rowsData,note)=>{
+         if(!rowsData.length){out.push({name:sheetName(label),title,note:'Không có số liệu phát sinh trong kỳ.',scope:scopeTD,rows:[],headRows:0,merges:[],widths:[]});return;}
+         const head='<tr>'+th('STT',1,2)+th('Xã/phường',1,2)+groups.map(gp=>th(gp.h,2,1)).join('')+th('Ngày báo cáo gần nhất',1,2)+'</tr><tr>'+groups.map(()=>th('Số liều tiêm trong kỳ')+th('% kế hoạch')).join('')+'</tr>';
+         const body=rowsData.map((r,i)=>'<tr>'+td(i+1,'vx-stt')+td(r.xa,'vx-xa')+groups.map(gp=>{const v=gp.done(r),k=gp.plan(r);return td(fmt(v))+td(v&&k>0?pctN(v,k):'—');}).join('')+td(upd(r),'vx-c')+'</tr>').join('');
+         const totHtml='<td class="vx-stt"></td><td class="vx-xa">Tổng</td>'+groups.map(gp=>{const v=rowsData.reduce((a,r)=>a+(Number(gp.done(r))||0),0),k=R.reduce((a,r)=>a+(Number(gp.plan(r))||0),0);return td(fmt(v))+td(pctN(v,k));}).join('')+'<td></td>';
+         put(label,title,head,body,totHtml,note(rowsData),[52,150,...groups.flatMap(()=>[110,80]),110]);
+        };
+        const g=(r,k,st)=>inc(r.dau[k],r.cuoi[k],r.dau[st]==='Đã hoàn thành')||0;
         const V=[['tht2','Tụ huyết trùng trâu, bò'],['lmlm2','Lở mồm long móng'],['cgc2','Cúm gia cầm'],['dtl2','Dịch tả lợn']];
-        const r2=R.filter(r=>V.some(([k])=>Number(r.keHoach[k])>0||r.cuoi[k]!==null)||r.cuoi.tp2St);
-        const tot={};V.forEach(([k])=>tot[k]={kh:0,lk:0,tk:0});
-        let rows='';r2.forEach((r,i)=>{rows+='<tr>'+td(i+1,'vx-stt')+td(r.xa,'vx-xa');V.forEach(([k])=>{const kh=r.keHoach[k],lk=r.cuoi[k],tk=inc(r.dau[k],lk,r.dau.tp2St==='Đã hoàn thành');tot[k].kh+=Number(kh)||0;tot[k].lk+=Number(lk)||0;tot[k].tk+=Number(tk)||0;rows+=td(fmt(kh))+td(fmt(lk))+td(fmt(tk))+td(pct(lk,kh));});rows+=td(r.dau.tp2St||'—','vx-c')+td(r.cuoi.tp2St||'—','vx-c')+td(dVN(r.cuoi.ngay),'vx-c')+'</tr>';});
-        const cnt=(f,v)=>r2.filter(r=>r[f].tp2St===v).length;
-        let tt='<td class="vx-stt"></td><td class="vx-xa">Tổng</td>';V.forEach(([k])=>{tt+=td(fmt(tot[k].kh))+td(fmt(tot[k].lk))+td(fmt(tot[k].tk))+td(pct(tot[k].lk,tot[k].kh));});tt+=td(cnt('dau','Đã hoàn thành')+' xã xong','vx-c')+td(cnt('cuoi','Đã hoàn thành')+' xã xong','vx-c')+'<td></td>';
-        const head='<tr>'+th('STT',1,2)+th('Xã/phường',1,2)+V.map(([,n])=>th(n,4,1)).join('')+th('Trạng thái đầu kỳ',1,2)+th('Trạng thái cuối kỳ',1,2)+th('Ngày xã cập nhật',1,2)+'</tr><tr>'+V.map(()=>th('Kế hoạch')+th('Lũy kế')+th('Trong kỳ')+th('Tỷ lệ')).join('')+'</tr>';
-        put('Tiêm định kỳ đợt 2','Tiêm phòng vắc xin – Tiêm định kỳ đợt 2 (tiến độ trong kỳ)',head,rows,tt,cnt('cuoi','Đã hoàn thành')+'/'+r2.length+' xã, phường đã hoàn thành đến '+vn(T)+' (đầu kỳ: '+cnt('dau','Đã hoàn thành')+' xã)',[52,150,...V.flatMap(()=>[90,90,90,70]),120,120,110]);
-        // Dại
-        const rd=R.filter(r=>r.cuoi.dai!==null||(r.cuoi.daiSt&&r.cuoi.daiSt!=='Chưa triển khai'));let td2='',tD={dan:0,lk:0,tk:0};
-        rd.forEach((r,i)=>{const dan=r.cuoi.tongDan??r.keHoach.tongDan,lk=r.cuoi.dai,tk=inc(r.dau.dai,lk,r.dau.daiSt==='Đã hoàn thành');tD.dan+=Number(dan)||0;tD.lk+=Number(lk)||0;tD.tk+=Number(tk)||0;td2+='<tr>'+td(i+1,'vx-stt')+td(r.xa,'vx-xa')+td(fmt(dan))+td(fmt(lk))+td(fmt(tk))+td(pct(lk,dan))+td(r.dau.daiSt||'—','vx-c')+td(r.cuoi.daiSt||'—','vx-c')+td(dVN(r.cuoi.ngay),'vx-c')+'</tr>';});
-        put('Tiêm dại','Tiêm phòng vắc xin – Tiêm dại (tiến độ trong kỳ)','<tr>'+['STT','Xã/phường','Tổng đàn chó, mèo','Lũy kế đã tiêm','Tiêm trong kỳ','Tỷ lệ','Trạng thái đầu kỳ','Trạng thái cuối kỳ','Ngày xã cập nhật'].map(h=>th(h)).join('')+'</tr>',td2,'<td class="vx-stt"></td><td class="vx-xa">Tổng</td>'+td(fmt(tD.dan))+td(fmt(tD.lk))+td(fmt(tD.tk))+td(pct(tD.lk,tD.dan))+'<td></td><td></td><td></td>',rd.length+' xã, phường đã báo số liệu tiêm dại đến '+vn(T),[52,150,110,110,100,70,120,120,110]);
-        // VDNC
-        const rv=R.filter(r=>Number(r.keHoach.vdnc)>0||r.cuoi.vdnc!==null||(r.cuoi.vdncSt&&r.cuoi.vdncSt!=='Chưa triển khai'));let tv='',tV={kh:0,lk:0,tk:0};
-        rv.forEach((r,i)=>{const kh=r.keHoach.vdnc,lk=r.cuoi.vdnc,tk=inc(r.dau.vdnc,lk,r.dau.vdncSt==='Đã hoàn thành');tV.kh+=Number(kh)||0;tV.lk+=Number(lk)||0;tV.tk+=Number(tk)||0;tv+='<tr>'+td(i+1,'vx-stt')+td(r.xa,'vx-xa')+td(fmt(kh))+td(fmt(lk))+td(fmt(tk))+td(pct(lk,kh))+td(r.dau.vdncSt||'—','vx-c')+td(r.cuoi.vdncSt||'—','vx-c')+td(dVN(r.cuoi.ngay),'vx-c')+'</tr>';});
-        put('Tiêm VDNC','Tiêm phòng vắc xin – Viêm da nổi cục (tiến độ trong kỳ)','<tr>'+['STT','Xã/phường','Kế hoạch (liều)','Lũy kế đã tiêm','Tiêm trong kỳ','Tỷ lệ','Trạng thái đầu kỳ','Trạng thái cuối kỳ','Ngày xã cập nhật'].map(h=>th(h)).join('')+'</tr>',tv,'<td class="vx-stt"></td><td class="vx-xa">Tổng</td>'+td(fmt(tV.kh))+td(fmt(tV.lk))+td(fmt(tV.tk))+td(pct(tV.lk,tV.kh))+'<td></td><td></td><td></td>',rv.length+' xã, phường có kế hoạch hoặc đã báo tiêm VDNC',[52,150,110,110,100,70,120,120,110]);
+        const r2=R.filter(r=>V.some(([k])=>g(r,k,'tp2St')>0));
+        grouped('Tiêm định kỳ đợt 2','Tiêm phòng vắc xin định kỳ đợt 2 – phát sinh trong kỳ',V.map(([k,h])=>({h,done:r=>g(r,k,'tp2St'),plan:r=>Number(r.keHoach[k])||0})),r2,
+         rs=>rs.length+' xã, phường có tiêm trong kỳ; % kế hoạch = số liều tiêm trong kỳ / kế hoạch đợt 2');
+        const herd=r=>Number(r.cuoi.tongDan??r.keHoach.tongDan)||0;
+        const rd=R.filter(r=>g(r,'dai','daiSt')>0);
+        grouped('Tiêm dại','Tiêm phòng vắc xin dại – phát sinh trong kỳ',[{h:'Vắc xin dại (so tổng đàn chó, mèo)',done:r=>g(r,'dai','daiSt'),plan:herd}],rd,
+         rs=>rs.length+' xã, phường có tiêm dại trong kỳ; % kế hoạch = số liều tiêm trong kỳ / tổng đàn chó, mèo');
+        const rv=R.filter(r=>g(r,'vdnc','vdncSt')>0);
+        grouped('Tiêm VDNC','Tiêm phòng vắc xin Viêm da nổi cục – phát sinh trong kỳ',[{h:'Vắc xin Viêm da nổi cục',done:r=>g(r,'vdnc','vdncSt'),plan:r=>Number(r.keHoach.vdnc)||0}],rv,
+         rs=>rs.length+' xã, phường có tiêm VDNC trong kỳ; % kế hoạch = số liều tiêm trong kỳ / kế hoạch VDNC');
        }else{
         [['p1','Phun phòng đợt 1'],['p2','Phun phòng đợt 2']].forEach(([p,name])=>{
-         const F2=['Ho','DT','HC'],lab={Ho:'Số hộ phun',DT:'Diện tích (m²)',HC:'Hóa chất (lít/kg)'};
-         const rp=R.filter(r=>(r.cuoi[p+'St']&&r.cuoi[p+'St']!=='Chưa triển khai')||F2.some(f=>Number(r.cuoi[p+f])>0));
-         const t={};F2.forEach(f=>t[f]={lk:0,tk:0});let rows='';
-         rp.forEach((r,i)=>{rows+='<tr>'+td(i+1,'vx-stt')+td(r.xa,'vx-xa')+td(r.dau[p+'St']||'—','vx-c')+td(r.cuoi[p+'St']||'—','vx-c')+td(fmt(r.cuoi[p+'Vong']));F2.forEach(f=>{const lk=r.cuoi[p+f],tk=inc(r.dau[p+f],lk,r.dau[p+'St']==='Đã hoàn thành');t[f].lk+=Number(lk)||0;t[f].tk+=Number(tk)||0;rows+=td(fmt(lk))+td(fmt(tk));});rows+=td(dVN(r.cuoi.ngay),'vx-c')+'</tr>';});
-         const xong=w=>rp.filter(r=>r[w][p+'St']==='Đã hoàn thành').length;
-         let tt='<td class="vx-stt"></td><td class="vx-xa">Tổng</td>'+td(xong('dau')+' xã xong','vx-c')+td(xong('cuoi')+' xã xong','vx-c')+'<td></td>';F2.forEach(f=>{tt+=td(fmt(t[f].lk))+td(fmt(t[f].tk));});tt+='<td></td>';
-         const head='<tr>'+th('STT',1,2)+th('Xã/phường',1,2)+th('Trạng thái đầu kỳ',1,2)+th('Trạng thái cuối kỳ',1,2)+th('Vòng phun',1,2)+F2.map(f=>th(lab[f],2,1)).join('')+th('Ngày xã cập nhật',1,2)+'</tr><tr>'+F2.map(()=>th('Lũy kế')+th('Trong kỳ')).join('')+'</tr>';
-         put(name,cfg.title+' – '+name+' (tiến độ trong kỳ)',head,rows,tt,rp.length+' xã, phường đã/đang triển khai; '+xong('cuoi')+' xã phun xong đến '+vn(T)+' (đầu kỳ: '+xong('dau')+' xã)',[52,150,120,120,80,90,90,110,110,90,90,110]);
+         const g=(r,f)=>inc(r.dau[p+f],r.cuoi[p+f],r.dau[p+'St']==='Đã hoàn thành')||0;
+         const vong=r=>{const a=Number(r.dau[p+'Vong'])||0,b=Number(r.cuoi[p+'Vong'])||0;return b>a&&upd(r)!=='—'?(a?'Từ vòng '+a+' lên vòng '+b:'Đến vòng '+b):'';};
+         const rp=R.filter(r=>['Ho','DT','HC'].some(f=>g(r,f)>0));
+         mk(name,cfg.title+' – '+name+' – phát sinh trong kỳ',[{h:'Vòng phun',get:vong},{h:'Số hộ phun',num:1,get:r=>g(r,'Ho')},{h:'Diện tích phun (m²)',num:1,get:r=>g(r,'DT')},{h:'Hóa chất (lít/kg)',num:1,get:r=>g(r,'HC')},{h:'Hoàn thành trong kỳ',count:1,get:r=>doneIn(r,p+'St')},{h:'Ngày báo cáo gần nhất',get:upd}],rp,
+          rs=>rs.length+' xã, phường có phát sinh '+name.toLowerCase()+' trong kỳ; '+rs.filter(r=>doneIn(r,p+'St')).length+' xã hoàn thành trong kỳ');
         });
        }
-      }else{
-      // Không có dữ liệu theo kỳ (API cũ) hoặc cơ sở thuốc: bảng hiện hành.
-      const fake=document.createElement('div');fake.className='summary-card '+key;
-      await openDetails(fake);
-      scrape(body,key,cfg,key==='card-drug'?'Danh sách cơ sở hiện hành tại ngày xuất bảng':lkText);
+      }else if(key==='card-vaccine-kpi'||key==='card-phun'){
+       // API cũ: không tính được phát sinh trong kỳ → không xuất số lũy kế (tránh hiểu nhầm), chỉ ghi chú.
+       const why='Chưa tính được số phát sinh trong kỳ: '+(kyErr||'API chưa cập nhật')+'. Cần triển khai WEBGIS_API.gs bản mới (Triển khai → Phiên bản mới).';
+       (key==='card-vaccine-kpi'?['Tiêm định kỳ đợt 2','Tiêm dại','Tiêm VDNC']:['Phun phòng đợt 1','Phun phòng đợt 2']).forEach(n=>out.push({name:sheetName(n),title:n,note:why,scope:kyText,rows:[],headRows:0,merges:[],widths:[]}));
       }
      }
     }catch(e){out.push({name:sheetName(cfg.title),title:cfg.title,note:'Không tải được số liệu: '+(e.message||e),scope:'',rows:[],headRows:0,merges:[],widths:[]});}
@@ -6646,7 +6656,7 @@ button,.tool-button,.map-control-button{font-weight:750}
    if(sh.rows.length&&sh.headRows){
     sh.rows=sh.rows.map((r,ri)=>ri<sh.headRows?r:r.map(v=>{const m=typeof v==='string'&&v.match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?m[3]+'/'+m[2]+'/'+m[1]:v;}));
     if(/^id$/i.test(String(sh.rows[0][0]??''))&&sh.headRows===1){sh.rows[0][0]='STT';sh.rows.forEach((r,ri)=>{if(ri>=sh.headRows&&!(sh.total&&sh.total[ri]))r[0]=ri-sh.headRows+1;});}
-    if(!(sh.total||[]).some(Boolean)&&sh.rows.length>sh.headRows+1&&sh.headRows===1){
+    if(!sh.noTotal&&!(sh.total||[]).some(Boolean)&&sh.rows.length>sh.headRows+1&&sh.headRows===1){
      const H=sh.rows[0],body=sh.rows.slice(1),tot=H.map((h,c)=>{const hn=norm(h);if(c===0||/^(stt|id|nam|ky bao cao)$|ngay|ty le/.test(hn))return '';const nums=body.map(r=>r[c]).filter(v=>typeof v==='number');return nums.length&&nums.length>=body.filter(r=>r[c]!==''&&r[c]!=null&&r[c]!=='—').length?nums.reduce((a,b)=>a+b,0):'';});
      const firstText=H.findIndex((h,c)=>c>0&&body.some(r=>typeof r[c]==='string'&&r[c]!=='—'));
      if(tot.some(v=>typeof v==='number')){tot[firstText>0?firstText:1]='Tổng';sh.rows.push(tot);sh.total=sh.rows.map((_,i)=>i===sh.rows.length-1);}
@@ -6729,9 +6739,27 @@ button,.tool-button,.map-control-button{font-weight:750}
   };
   X.__webgisWrapped=true;
  }
- window.webgisKpiDetailWorkbook=async function(periodText,from,to,onProgress){
+ /* Sheet "Tổng hợp" đứng đầu file: lấy dòng Tổng của từng bảng (chỉ số phát sinh trong kỳ) thành một bảng gọn. */
+ function webgisSummarySheet(sheets){
+  const rows=[['STT','Nội dung','Chỉ tiêu','Số liệu trong kỳ']],merges=[];let stt=0;
+  const lbl=(sh,c)=>{const top=sh.rows[0]||[],sub=sh.headRows>1?(sh.rows[sh.headRows-1]||[]):null;
+   let g=top[c];if(g===''||g==null){const m=sh.merges.find(m=>m.s.r===0&&m.s.c<=c&&m.e.c>=c);g=m?top[m.s.c]:'';}
+   const s2=sub&&sub[c]&&sub[c]!==g?sub[c]:'';return [g,s2].filter(Boolean).join(' – ');};
+  sheets.forEach(sh=>{
+   const start=rows.length;stt++;
+   const ti=(sh.total||[]).lastIndexOf(true);
+   if(!sh.rows.length||ti<0){rows.push([stt,sh.name,'',sh.note||'Không phát sinh trong kỳ']);return;}
+   const dataRows=sh.rows.length-sh.headRows-1;
+   rows.push([stt,sh.name,'Số xã, phường có phát sinh',dataRows]);
+   sh.rows[ti].forEach((v,c)=>{if(c<2)return;if(typeof v==='number'||(v&&typeof v==='object'&&'pct' in v)){const l=lbl(sh,c);if(l&&!/^stt$/i.test(l))rows.push(['','',l,v]);}});
+   if(rows.length-start>1)merges.push({s:{r:start,c:0},e:{r:rows.length-1,c:0}},{s:{r:start,c:1},e:{r:rows.length-1,c:1}});
+  });
+  return {name:'Tổng hợp',title:'Tổng hợp số liệu phát sinh trong kỳ',scope:'Mỗi dòng là số cộng của bảng chi tiết cùng tên (các sheet phía sau)',note:'',rows,headRows:1,merges,widths:[45,190,300,130],total:[],noTotal:true};
+ }
+ window.webgisKpiDetailWorkbook=async function(periodText,from,to,onProgress,onlyKeys){
   if(!window.XLSX||!window.XLSX.utils)throw new Error('Thư viện Excel chưa tải được.');
-  return kpiDetailSheetsToBook(await collectAllKpiDetailSheets(from,to,onProgress),periodText);
+  const sheets=await collectAllKpiDetailSheets(from,to,onProgress,onlyKeys);
+  return kpiDetailSheetsToBook([webgisSummarySheet(sheets),...sheets],periodText);
  };
  function addActions(){document.querySelectorAll('.summary-card').forEach(card=>{
   card.querySelectorAll('.kpi-download,.kpi-actions').forEach(el=>el.remove());
