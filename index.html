@@ -7515,7 +7515,6 @@ button,.tool-button,.map-control-button{font-weight:750}
 .webgis:fullscreen .map-actions,.webgis:-webkit-full-screen .map-actions,.webgis.map-fullscreen-fallback .map-actions{
   width:max-content!important;max-width:100%!important;background:rgba(255,255,255,.82)!important;
   box-shadow:0 1px 4px rgba(20,35,50,.12)!important;border-color:rgba(215,223,231,.8)!important;backdrop-filter:blur(3px)}
-.webgis:fullscreen .leaflet-top.leaflet-left,.webgis:-webkit-full-screen .leaflet-top.leaflet-left,.webgis.map-fullscreen-fallback .leaflet-top.leaflet-left{top:62px!important}
 .legend-dai h4{margin:0 0 6px}
 </style>
 <style id="custom-colors-ksgm-bbtty">
@@ -8025,6 +8024,106 @@ button,.tool-button,.map-control-button{font-weight:750}
   .chart-card:has(#chartDamageXa) .chart-body { height: 260px; min-height: 260px; }
 }
 </style>
+<style id="webgis-fullscreen-one-row">
+/* Toàn màn hình: bỏ thanh ngang trên cùng; thanh công cụ nổi trên bản đồ, và nút phóng to/thu nhỏ + nút "Chấm đỏ nháy"
+   xếp CÙNG MỘT HÀNG ngay bên phải thanh công cụ. */
+.webgis:fullscreen > .main-map > .map-toolbar.map-toolbar,.webgis:-webkit-full-screen > .main-map > .map-toolbar.map-toolbar,.webgis.map-fullscreen-fallback > .main-map > .map-toolbar.map-toolbar{
+  position:absolute!important;top:10px!important;left:10px!important;right:auto!important;width:auto!important;flex:none!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;z-index:1001!important;pointer-events:none!important}
+.webgis:fullscreen > .main-map > #map,.webgis:-webkit-full-screen > .main-map > #map,.webgis.map-fullscreen-fallback > .main-map > #map{
+  position:absolute!important;inset:0!important;width:100%!important;height:100%!important}
+.webgis:fullscreen .leaflet-top.leaflet-left,.webgis:-webkit-full-screen .leaflet-top.leaflet-left,.webgis.map-fullscreen-fallback .leaflet-top.leaflet-left{
+  top:10px!important;left:calc(var(--wg-tb-w,240px) + 18px)!important;display:flex!important;align-items:center!important;gap:8px!important;height:50px}
+.webgis:fullscreen .leaflet-top.leaflet-left .leaflet-control,.webgis:-webkit-full-screen .leaflet-top.leaflet-left .leaflet-control,.webgis.map-fullscreen-fallback .leaflet-top.leaflet-left .leaflet-control{
+  margin:0!important;float:none!important;clear:none!important}
+.webgis:fullscreen .leaflet-control-zoom,.webgis:-webkit-full-screen .leaflet-control-zoom,.webgis.map-fullscreen-fallback .leaflet-control-zoom{
+  display:flex!important;border:1px solid #d7dfe7!important;border-radius:10px!important;overflow:hidden;box-shadow:0 3px 12px rgba(20,35,50,.18)!important;background:#fff}
+.webgis:fullscreen .leaflet-control-zoom a,.webgis:-webkit-full-screen .leaflet-control-zoom a,.webgis.map-fullscreen-fallback .leaflet-control-zoom a{
+  width:44px!important;height:46px!important;line-height:46px!important;border:0!important;border-radius:0!important}
+.webgis:fullscreen .leaflet-control-zoom a + a,.webgis:-webkit-full-screen .leaflet-control-zoom a + a,.webgis.map-fullscreen-fallback .leaflet-control-zoom a + a{border-left:1px solid #e3e9ee!important}
+.webgis:fullscreen .wg-pulse-btn,.webgis:-webkit-full-screen .wg-pulse-btn,.webgis.map-fullscreen-fallback .wg-pulse-btn{height:48px;border-radius:10px;padding:0 12px;box-shadow:0 3px 12px rgba(20,35,50,.18)}
+</style>
+<script id="webgis-fullscreen-one-row-js">
+(function(){
+ function setW(){const tb=document.querySelector('.main-map > .map-toolbar .map-actions')||document.querySelector('.map-actions');const mm=document.querySelector('.main-map');if(tb&&mm&&tb.offsetWidth)mm.style.setProperty('--wg-tb-w',tb.offsetWidth+'px');
+  try{setTimeout(()=>map&&map.invalidateSize(),150);}catch(e){}}
+ ['fullscreenchange','webkitfullscreenchange','resize'].forEach(ev=>(ev==='resize'?window:document).addEventListener(ev,()=>setTimeout(setW,80)));
+ document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('#btnFullscreen'))setTimeout(setW,300);},true);
+ setTimeout(setW,1500);
+})();
+</script>
+<script id="webgis-panel-tiem-phun">
+/* Khung thông tin xã/phường: bổ sung mục TIÊM PHÒNG (định kỳ đợt 1, đợt 2 theo từng loại vắc xin, dại, VDNC)
+   và PHUN PHÒNG đợt 1 + đợt 2 (vòng phun, số hộ, diện tích, hóa chất, trạng thái). Không đổi các mục sẵn có. */
+(function(){
+ 'use strict';
+ const nrm=v=>String(v??'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[đĐ]/g,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+ const esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const num=v=>{if(v==null||v==='')return NaN;if(typeof v==='number')return v;let t=String(v).trim().replace(/\s/g,'').replace(/%$/,'');if(/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t))t=t.replace(/\./g,'').replace(',','.');else t=t.replace(',','.');const n=Number(t);return isFinite(n)?n:NaN;};
+ const f0=n=>isFinite(n)?n.toLocaleString('vi-VN',{maximumFractionDigits:1}):'—';
+ const pct=(a,b)=>isFinite(a)&&b>0?f0(a/b*100)+'%':'—';
+ const dvn=v=>{const m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'/'+m[2]+'/'+m[1]:(v||'');};
+ const TP=new Map(),PH={1:new Map(),2:new Map()};let loaded=false;
+ async function load(){
+  if(loaded||!window.WEBGIS_API_URL)return;loaded=true;
+  const get=async t=>{try{const r=await fetch(window.WEBGIS_API_URL+'?type='+t+'&_='+Date.now(),{cache:'no-store'});const j=await r.json();return Array.isArray(j)?j:(j.data||[]);}catch(e){return [];}};
+  const [tp,p1,p2]=await Promise.all([get('tiemphong'),get('phun'),get('phun2')]);
+  tp.forEach(r=>{const x=r['Xã']||r['Tên xã'];if(x)TP.set(nrm(x),r);});
+  p1.forEach(r=>{const x=r['Tên xã/phường'];if(x)PH[1].set(nrm(x),r);});
+  p2.forEach(r=>{const x=r['Tên xã/phường'];if(x)PH[2].set(nrm(x),r);});
+ }
+ const row=(a,b)=>'<div class="info-row"><div class="info-label">'+esc(a)+'</div><div class="info-value">'+b+'</div></div>';
+ const sec=(cls,icon,title,body)=>'<div class="info-section wg-extra-'+cls+'"><div class="info-section-title info-title-'+cls+'"><span class="panel-section-icon"><i class="fa-solid '+icon+'"></i></span><span>'+esc(title)+'</span></div>'+body+'</div>';
+ function tiemHtml(name){
+  const r=TP.get(nrm(name));if(!r)return '';
+  const H=Object.keys(r);let body='';
+  [1,2].forEach(d=>{
+   const kh=H.filter(h=>new RegExp('Đợt '+d+' - KH$').test(h));let K=0,T=0;const per=[];
+   kh.forEach(h=>{const base=h.replace(/ - KH$/,''),k=num(r[h]),t=num(r[base+' - Đã tiêm']);if(k>0||t>0){K+=k>0?k:0;T+=t>0?t:0;per.push([base.replace(' Đợt '+d,''),t,k]);}});
+   if(!per.length)return;
+   let st=d===2?String(r['Trạng thái Đợt 2']||'').trim():'';if(st&&isFinite(num(st)))st='';
+   if(!st)st=K>0&&T>=K?'Hoàn thành':(T>0?'Đang triển khai':'Chưa triển khai');
+   body+=row('Định kỳ đợt '+d,'<b>'+pct(T,K)+'</b> · '+esc(st));
+   per.forEach(([n,t,k])=>{body+=row('– '+n,f0(isFinite(t)?t:0)+' / '+f0(k)+' liều ('+pct(isFinite(t)?t:0,k)+')');});
+  });
+  const dt=num(r['Dại - Đã tiêm']),dn=num(r['Tổng đàn chó mèo']);
+  if(dt>0||dn>0)body+=row('Dại',f0(isFinite(dt)?dt:0)+' / '+f0(dn)+' con ('+pct(isFinite(dt)?dt:0,dn)+')'+(r['Ngày cập nhật Dại']?'<br><small>Cập nhật '+esc(dvn(r['Ngày cập nhật Dại']))+'</small>':''));
+  const vt=num(r['VDNC - Đã tiêm']),vk=num(r['VDNC - KH']);
+  if(vt>0||vk>0)body+=row('Viêm da nổi cục',f0(isFinite(vt)?vt:0)+' / '+f0(vk)+' liều ('+pct(isFinite(vt)?vt:0,vk)+')');
+  return body?sec('tiem','fa-syringe','Tiêm phòng vắc xin',body):'';
+ }
+ function phunHtml(name){
+  let body='';
+  [1,2].forEach(d=>{const r=PH[d].get(nrm(name));if(!r)return;
+   const v=num(r['Vòng phun']),ho=num(r['Số hộ phun']),dt=num(r['Diện tích phun (m²)']),hc=num(r['Hóa chất sử dụng (lít)']),gc=String(r['Ghi chú']||'').trim();
+   if(!(v>0||ho>0||dt>0||hc>0||gc))return;
+   let st=gc;if(!st)st=v>=4?'Đã phun xong':(v>0?'Đang phun vòng '+v:'');
+   body+=row('Đợt '+d,'<b>'+esc(st||'—')+'</b>'+(v>0?' · vòng '+f0(v):''));
+   if(ho>0||dt>0||hc>0)body+=row('– Kết quả',(ho>0?f0(ho)+' hộ':'')+(dt>0?(ho>0?' · ':'')+f0(dt)+' m²':'')+(hc>0?((ho>0||dt>0)?' · ':'')+f0(hc)+' lít':''));
+  });
+  return body?sec('phun2','fa-spray-can','Phun phòng khử trùng (đợt 1, đợt 2)',body):'';
+ }
+ function install(){
+  const cur=window.showPanel;if(typeof cur!=='function'||cur.__tp)return false;
+  const w=function(feature){
+   const out=cur.apply(this,arguments);
+   try{
+    const p=document.getElementById('info-panel');if(!p)return out;
+    let name='';try{name=getName(feature);}catch(e){}
+    p.querySelectorAll('.wg-extra-tiem,.wg-extra-phun2').forEach(e=>e.remove());
+    const add=()=>{p.querySelectorAll('.wg-extra-tiem,.wg-extra-phun2').forEach(e=>e.remove());const ph=phunHtml(name),h=tiemHtml(name)+ph;if(!h)return;
+     const old=p.querySelector('.info-title-phun');if(ph&&old&&old.closest('.info-section'))old.closest('.info-section').style.display='none'; // thay mục phun cũ (chỉ có đợt 1)
+     const ks=p.querySelector('.info-title-ksgm');const anchor=ks?ks.closest('.info-section'):null;
+     if(anchor)anchor.insertAdjacentHTML('beforebegin',h);else p.insertAdjacentHTML('beforeend',h);};
+    if(loaded&&TP.size)add();else load().then(()=>{if(getName(feature)===name)add();});
+   }catch(e){}
+   return out;};
+  Object.assign(w,cur);w.__tp=true;window.showPanel=w;return true;
+ }
+ load();
+ let n=0;const t=setInterval(()=>{n++;install();if(n>60)clearInterval(t);},300);
+})();
+</script>
 </body>
 </html>
 
