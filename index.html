@@ -2245,7 +2245,7 @@ body { overflow-x:hidden; overflow-y:auto; background:#f7f8fa; }
 <header class="header">
     <div class="agency">
         <div class="agency-line1">SỞ NÔNG NGHIỆP VÀ MÔI TRƯỜNG TỈNH ĐIỆN BIÊN</div>
-        <div class="agency-line2">CHI CỤC NÔNG NGHIỆP</div>
+        <div class="agency-line2">CHI CỤC NÔNG NGHIỆP<button type="button" id="btnGuide" class="wg-guide-btn" title="Hướng dẫn sử dụng" aria-haspopup="dialog"><i class="fa-solid fa-book-open"></i><span>Hướng dẫn sử dụng</span></button></div>
     </div>
 
     <h1>HỆ THỐNG WEBGIS QUẢN LÝ THÚ Y TỈNH ĐIỆN BIÊN</h1>
@@ -8124,6 +8124,203 @@ button,.tool-button,.map-control-button{font-weight:750}
  let n=0;const t=setInterval(()=>{n++;install();if(n>60)clearInterval(t);},300);
 })();
 </script>
+
+<style id="webgis-huong-dan">
+.wg-guide-btn{display:inline-flex;align-items:center;gap:6px;margin-left:12px;vertical-align:middle;height:26px;padding:0 11px;border:1px solid rgba(255,255,255,.75);border-radius:999px;background:rgba(10,40,25,.45);color:#fff;font:700 11.5px/1 inherit;letter-spacing:.2px;cursor:pointer;backdrop-filter:blur(2px);transition:background .15s}
+.wg-guide-btn:hover,.wg-guide-btn:focus-visible{background:rgba(215,182,109,.9);color:#10261a;outline:none}
+.wg-guide-btn i{font-size:12px}
+@media (max-width:480px){.wg-guide-btn{margin-left:8px;height:24px;padding:0 9px;font-size:10.5px}}
+.wg-guide-mask{position:fixed;inset:0;z-index:10050;background:rgba(10,25,35,.45);display:none;align-items:center;justify-content:center;padding:16px}
+.wg-guide-mask.open{display:flex}
+.wg-guide{width:min(760px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;background:#fff;border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.3);overflow:hidden;color:#1f2f3a;font-size:13.5px;line-height:1.55}
+.wg-guide-head{display:flex;align-items:center;gap:10px;padding:13px 18px;background:#173f2b;color:#fff;border-bottom:3px solid #d7b66d}
+.wg-guide-head h2{margin:0;font-size:16px;flex:1}
+.wg-guide-head button{width:32px;height:32px;border:0;border-radius:8px;background:rgba(255,255,255,.15);color:#fff;font-size:18px;cursor:pointer}
+.wg-guide-tabs{display:flex;gap:4px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid #e2e8ee;background:#f6f8fa}
+.wg-guide-tabs button{border:1px solid #d3dde6;background:#fff;border-radius:999px;padding:4px 11px;font:600 12px inherit;color:#36505f;cursor:pointer}
+.wg-guide-tabs button.on{background:#287a56;border-color:#287a56;color:#fff}
+.wg-guide-body{padding:14px 20px 18px;overflow:auto}
+.wg-guide-body section{display:none}.wg-guide-body section.on{display:block}
+.wg-guide-body h3{margin:2px 0 8px;font-size:15px;color:#173f2b}
+.wg-guide-body ol,.wg-guide-body ul{margin:6px 0 10px;padding-left:22px}.wg-guide-body li{margin:3px 0}
+.wg-guide-body table{border-collapse:collapse;width:100%;margin:8px 0 10px;font-size:13px}
+.wg-guide-body th,.wg-guide-body td{border:1px solid #d9e2ea;padding:5px 8px;text-align:left;vertical-align:top}
+.wg-guide-body th{background:#eef5f1;color:#173f2b}
+.wg-guide-tip{background:#fff8e6;border-left:4px solid #d7b66d;padding:7px 10px;border-radius:6px;margin:8px 0}
+.wg-sw{display:inline-block;width:11px;height:11px;border-radius:2px;vertical-align:-1px;margin-right:3px}
+.wg-guide-foot{display:flex;justify-content:space-between;padding:10px 18px;border-top:1px solid #e2e8ee;background:#fafbfc}
+.wg-guide-foot button{border:1px solid #cdd8e1;background:#fff;border-radius:8px;padding:6px 14px;font:600 12.5px inherit;cursor:pointer;color:#2c4655}
+.wg-guide-foot button:disabled{opacity:.4;cursor:default}
+</style>
+<div class="wg-guide-mask" id="wgGuide" role="dialog" aria-modal="true" aria-labelledby="wgGuideTitle">
+ <div class="wg-guide">
+  <div class="wg-guide-head"><i class="fa-solid fa-book-open"></i><h2 id="wgGuideTitle">Hướng dẫn sử dụng WebGIS Thú y Điện Biên</h2><button type="button" data-close aria-label="Đóng">×</button></div>
+  <div class="wg-guide-tabs" role="tablist"></div>
+  <div class="wg-guide-body">
+   <section data-t="1. Giới thiệu">
+    <h3>1. Giới thiệu</h3>
+    <p>WebGIS Thú y Điện Biên là bước phát triển tiếp theo của sáng kiến ứng dụng bảng tính trực tuyến trong báo cáo dịch bệnh và quản lý dữ liệu chuyên ngành thú y. Số liệu xã, phường cập nhật trên Google Trang tính được tự động tổng hợp, <b>thể hiện lên bản đồ 45 xã, phường</b> và <b>xuất thành báo cáo Word, Excel</b> chỉ trong vài phút, thay cho việc ghép tệp rời thủ công.</p>
+    <p><b>Dùng để làm gì</b></p>
+    <ul>
+     <li><b>Nắm nhanh toàn tỉnh trên một màn hình:</b> xã đang có dịch, mức độ thiệt hại, tiến độ tiêm phòng, phun khử trùng, kiểm soát giết mổ, cơ sở thuốc thú y.</li>
+     <li><b>Tra cứu từng xã</b> chỉ bằng một cú bấm trên bản đồ.</li>
+     <li><b>Lập báo cáo kỳ, tháng, quý</b> đúng mốc ngày quy định, số liệu thống nhất một nguồn.</li>
+    </ul>
+    <p><b>Ai sử dụng:</b> lãnh đạo, chuyên viên Phòng Thú y – Chi cục Nông nghiệp; viên chức Trung tâm Dịch vụ Nông nghiệp các khu vực.</p>
+    <p><b>Truy cập:</b> mở trình duyệt trên máy tính hoặc điện thoại, không cần cài đặt, không cần đăng nhập.</p>
+    <p><b>Bố cục màn hình (từ trên xuống):</b></p>
+    <ol>
+     <li><b>Khung tiêu đề:</b> nút Hướng dẫn sử dụng, ô Lớp dữ liệu, nút ↻ cập nhật.</li>
+     <li><b>Báo cáo định kỳ:</b> chọn kỳ, ngày và tải báo cáo.</li>
+     <li><b>Thẻ KPI:</b> số tổng toàn tỉnh theo từng lĩnh vực.</li>
+     <li><b>Bản đồ</b> kèm <b>khung thông tin xã</b> bên phải; bên dưới là biểu đồ và so sánh cùng kỳ.</li>
+    </ol>
+    <div class="wg-guide-tip">Mẹo: số liệu vừa cập nhật mà chưa thấy thay đổi, nhấn <b>Ctrl + F5</b> để tải lại trang.</div>
+   </section>
+   <section data-t="2. Bản đồ">
+    <h3>2. Xem bản đồ</h3>
+    <ol>
+     <li><b>Chọn lớp</b> ở ô Lớp dữ liệu: DTLCP, Cúm gia cầm, Viêm da nổi cục, Dại, Tỷ lệ tiêm phòng dại, Kiểm soát giết mổ, Cơ sở thuốc thú y.</li>
+     <li><b>Đọc chú giải</b> góc dưới phải: màu càng đậm mức càng cao; <span class="wg-sw" style="background:#E6EAEE;border:1px solid #bbb"></span>xám là không có dịch / chưa có số liệu; <b style="color:#d7301f">chấm đỏ</b> là xã đang có dịch (phát sinh trong 21 ngày).</li>
+     <li>Lớp tiêm dại: <span class="wg-sw" style="background:#1A9850"></span>≥ 80% · <span class="wg-sw" style="background:#F9C846"></span>50–79,9% · <span class="wg-sw" style="background:#FC8D59"></span>&lt; 50% · <span class="wg-sw" style="background:#D73027"></span>0%.</li>
+     <li><b>Phóng to, thu nhỏ</b> bằng nút + / − hoặc con lăn chuột. Xã có dịch luôn hiện tên.</li>
+    </ol>
+    <table><tr><th>Nút</th><th>Tác dụng</th></tr>
+     <tr><td>Đường phố / Vệ tinh / Nền trắng</td><td>Đổi nền bản đồ</td></tr>
+     <tr><td>Toàn màn hình</td><td>Mở rộng bản đồ; nhấn lại hoặc Esc để thoát</td></tr>
+     <tr><td>Tải ảnh</td><td>Tải ảnh PNG 863 × 691 px của lớp đang xem, kèm chú giải</td></tr>
+     <tr><td>● Chấm đỏ nháy: Bật / Tắt</td><td>Bật, tắt hiệu ứng nhấp nháy</td></tr>
+    </table>
+   </section>
+   <section data-t="3. Thông tin xã">
+    <h3>3. Xem thông tin một xã</h3>
+    <p>Bấm vào một xã trên bản đồ, khung bên phải hiện:</p>
+    <ul>
+     <li><b>Dịch bệnh:</b> trạng thái, số ổ dịch, số con chết/tiêu hủy, trọng lượng, ngày phát sinh cuối.</li>
+     <li><b>Tiêm phòng:</b> định kỳ đợt 1, đợt 2 theo từng vắc xin; dại; viêm da nổi cục (đã tiêm / kế hoạch, %).</li>
+     <li><b>Phun khử trùng:</b> đợt 1, đợt 2 (đang phun vòng mấy hay đã xong).</li>
+     <li><b>Kiểm soát giết mổ</b> và <b>cơ sở buôn bán thuốc thú y</b>.</li>
+    </ul>
+    <p>Mục nào xã chưa có số liệu sẽ không hiện.</p>
+   </section>
+   <section data-t="4. KPI">
+    <h3>4. Thẻ KPI, bảng chi tiết, so sánh cùng kỳ</h3>
+    <ul>
+     <li>Mỗi <b>thẻ KPI</b> cho số tổng toàn tỉnh: dịch bệnh, phun, tiêm, giết mổ, thủ tục hành chính, mẫu xét nghiệm, cơ sở thuốc.</li>
+     <li>Nhấn <b>Chi tiết</b> để xem bảng theo từng xã (có STT, dòng Tổng; tiêm, phun, mẫu chia theo tab).</li>
+     <li><b>Trạng thái dịch</b> tự tính theo ngày hôm nay: quá 21 ngày không phát sinh → <i>Đã qua 21 ngày</i>.</li>
+     <li><b>So sánh cùng kỳ:</b> DTLCP từ 01/01 đến hôm nay so với cùng kỳ năm trước (xã, thôn, hộ, con, kg, % tăng/giảm).</li>
+    </ul>
+   </section>
+   <section data-t="5. Báo cáo">
+    <h3>5. Tạo báo cáo Word và Excel</h3>
+    <ol>
+     <li>Ở khu <b>Báo cáo định kỳ</b>, chọn <b>Mẫu báo cáo</b>: kỳ 10 ngày, tháng, quý hoặc năm.</li>
+     <li><b>Từ ngày – Đến ngày</b> tự điền theo quy ước; có thể sửa tay.</li>
+     <li>Nhấn <b>Tạo báo cáo Word (.docx)</b>.</li>
+     <li>Nhấn <b>Bảng số liệu tổng hợp (Excel)</b> → xem trước → <b>Tải Excel (.xlsx)</b>.</li>
+    </ol>
+    <table><tr><th>Loại báo cáo</th><th>Khoảng ngày</th></tr>
+     <tr><td>Kỳ 10 ngày</td><td>05–14 · 15–24 · 25 tháng này – 04 tháng sau</td></tr>
+     <tr><td>Tháng N</td><td>15/(N−1) – 14/N</td></tr>
+     <tr><td>Quý</td><td>3 tháng báo cáo liên tiếp (Quý IV: 15/09 – 14/12)</td></tr>
+     <tr><td>Năm</td><td>15/12 năm trước – 14/12</td></tr>
+    </table>
+    <p><b>File Excel:</b> sheet <b>Tổng hợp</b> đứng đầu; dịch bệnh có cột <span class="wg-sw" style="background:#287A56"></span><b>xanh lá</b> = trong kỳ, <span class="wg-sw" style="background:#1F5F8B"></span><b>xanh dương</b> = lũy kế từ 01/01; tiêm phòng ghi liều tiêm trong kỳ và % kế hoạch; phun phòng ghi xã đang phun vòng mấy.</p>
+    <div class="wg-guide-tip">Số tiêm, phun tính theo ngày xã gửi biểu mẫu; giết mổ tính theo tháng báo cáo.</div>
+   </section>
+  </div>
+  <div class="wg-guide-foot"><button type="button" data-prev>← Trước</button><button type="button" data-next>Tiếp →</button></div>
+ </div>
+</div>
+<script id="webgis-huong-dan-js">
+(function(){
+  var m=document.getElementById('wgGuide'),btn=document.getElementById('btnGuide');if(!m||!btn)return;
+  var secs=[].slice.call(m.querySelectorAll('section')),tabs=m.querySelector('.wg-guide-tabs'),body=m.querySelector('.wg-guide-body'),cur=0,last=null;
+  secs.forEach(function(s,i){var b=document.createElement('button');b.type='button';b.textContent=s.getAttribute('data-t');b.onclick=function(){show(i)};tabs.appendChild(b);});
+  function show(i){cur=Math.max(0,Math.min(secs.length-1,i));secs.forEach(function(s,k){s.classList.toggle('on',k===cur);tabs.children[k].classList.toggle('on',k===cur);});
+    m.querySelector('[data-prev]').disabled=cur===0;m.querySelector('[data-next]').disabled=cur===secs.length-1;body.scrollTop=0;}
+  function open(){last=document.activeElement;m.classList.add('open');show(cur);m.querySelector('[data-close]').focus();}
+  function close(){m.classList.remove('open');if(last&&last.focus)last.focus();}
+  btn.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();open();});
+  m.addEventListener('click',function(e){if(e.target===m||e.target.closest('[data-close]'))close();});
+  m.querySelector('[data-prev]').onclick=function(){show(cur-1)};m.querySelector('[data-next]').onclick=function(){show(cur+1)};
+  document.addEventListener('keydown',function(e){if(!m.classList.contains('open'))return;if(e.key==='Escape')close();else if(e.key==='ArrowRight')show(cur+1);else if(e.key==='ArrowLeft')show(cur-1);});
+  show(0);
+})();
+</script>
+
+
+<style id="webgis-header-khung">
+/* Mọi nội dung nằm trong khung tiêu đề; chừa trống vùng đàn vật nuôi (phải-dưới ảnh nền) */
+.header{display:flex !important;flex-direction:column !important;align-items:flex-start !important;justify-content:center !important;gap:8px !important;
+  height:auto !important;min-height:168px !important;box-sizing:border-box !important;overflow:hidden !important;
+  padding:16px 34% 26px 20px !important;background-size:100% auto !important;background-repeat:no-repeat !important;background-color:#1f4a2c !important}
+.header .agency{margin:0 !important}
+.header h1{margin:0 !important;text-align:left !important;white-space:normal !important;grid-area:auto !important}
+.header .wg-hdr-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:4px;max-width:100%}
+.header .wg-hdr-row .wg-guide-btn{position:static !important;transform:none !important;margin:0 !important;height:38px;box-sizing:border-box;padding:0 16px;font-size:12.5px;
+  border:2px solid #d7b66d;background:#173f2b;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.header .wg-hdr-row .wg-guide-btn:hover,.header .wg-hdr-row .wg-guide-btn:focus-visible{background:#d7b66d;color:#10261a}
+.header .wg-hdr-row .header-controls{position:static !important;inset:auto !important;transform:none !important;grid-area:auto !important;
+  display:flex !important;flex-wrap:nowrap !important;align-items:center !important;gap:6px !important;height:38px;box-sizing:border-box;min-width:0;max-width:100%;
+  padding:3px 4px 3px 12px !important;margin:0 !important;border:2px solid #d7b66d !important;border-radius:999px !important;background:#173f2b !important;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.header .wg-hdr-row .header-layer{display:flex !important;align-items:center !important;gap:8px !important;width:auto !important;min-width:0;flex:1 1 auto}
+.header .wg-hdr-row .header-layer-label{color:#fff !important;font-weight:800 !important;font-size:10.5px !important;letter-spacing:.4px;white-space:nowrap}
+.header .wg-hdr-row select{height:28px !important;min-width:0;width:200px !important;max-width:100% !important;border:0 !important;border-radius:999px !important;padding:0 26px 0 12px !important;font-weight:700;color:#173f2b;background-color:#fff;cursor:pointer}
+.header .wg-hdr-row .header-icon-btn{width:28px !important;height:28px !important;flex:0 0 28px;border:0 !important;border-radius:50% !important;background:rgba(255,255,255,.93) !important;color:#173f2b !important}
+@media (max-width:760px){
+  .header{padding:12px 14px var(--wg-hdr-pb,60px) 14px !important;min-height:0 !important;gap:6px !important}
+  .header h1{font-size:17px !important}
+  .header .wg-hdr-row .header-controls{flex:1 1 260px}
+  .header .wg-hdr-row select{width:100% !important}
+  .header .wg-hdr-row .wg-guide-btn{height:34px;font-size:11.5px;padding:0 12px}
+  .header .wg-hdr-row .header-controls{height:34px}
+}
+</style>
+<script id="webgis-header-khung-js">
+(function(){
+  var h=document.querySelector('.header');if(!h)return;
+  var g=document.getElementById('btnGuide'),c=h.querySelector('.header-controls'),t=h.querySelector('h1');
+  var row=document.createElement('div');row.className='wg-hdr-row';
+  if(g)row.appendChild(g);if(c)row.appendChild(c);
+  if(t&&t.nextSibling)h.insertBefore(row,t.nextSibling);else h.appendChild(row);
+  /* Ảnh nền 2172x724; đàn vật nuôi nằm khoảng 68–99% chiều ngang, 60–84% chiều cao ảnh */
+  var R=724/2172,TOP=.60,BOT=.84;
+  function fit(){
+    var W=h.clientWidth,ih=W*R;
+    if(window.innerWidth<=760){h.style.setProperty('--wg-hdr-pb',Math.round((1-TOP)*ih+8)+'px');}
+    else h.style.removeProperty('--wg-hdr-pb');
+    var H=h.clientHeight,y;
+    if(ih<=H)y=H-ih; else y=Math.max(H-ih,Math.min(0,H/2-(TOP+BOT)/2*ih));
+    h.style.setProperty('background-position','center '+Math.round(y)+'px','important');
+  }
+  fit();window.addEventListener('resize',fit);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);setTimeout(fit,600);
+})();
+</script>
+
+<style id="webgis-header-diu">
+/* Dịu màu, chữ nhỏ gọn, nổi rõ trên nền ảnh */
+.header{position:relative !important}
+.header::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
+  background:linear-gradient(90deg,rgba(6,32,20,.62) 0%,rgba(6,32,20,.42) 38%,rgba(6,32,20,0) 64%)}
+.header>*{position:relative;z-index:1}
+.header .agency-line1{font-size:10.5px !important;letter-spacing:.3px;color:#f2f6f3 !important;text-shadow:0 1px 2px rgba(0,0,0,.55)}
+.header .agency-line2{font-size:10.5px !important;color:#e3ece6 !important;margin-top:3px !important;text-shadow:0 1px 2px rgba(0,0,0,.55)}
+.header h1{font-size:18px !important;font-weight:800 !important;letter-spacing:.3px;color:#fff !important;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+.header .wg-hdr-row{gap:8px;margin-top:2px}
+.header .wg-hdr-row .wg-guide-btn{height:30px !important;padding:0 12px !important;font-size:11px !important;font-weight:700;
+  border:1px solid rgba(215,182,109,.7) !important;background:rgba(10,38,24,.7) !important;box-shadow:0 1px 4px rgba(0,0,0,.25) !important;color:#f3efe2 !important}
+.header .wg-hdr-row .wg-guide-btn i{font-size:11px}
+.header .wg-hdr-row .wg-guide-btn:hover,.header .wg-hdr-row .wg-guide-btn:focus-visible{background:rgba(215,182,109,.92) !important;color:#10261a !important}
+.header .wg-hdr-row .header-controls{height:30px !important;padding:2px 3px 2px 10px !important;gap:5px !important;
+  border:1px solid rgba(215,182,109,.7) !important;background:rgba(10,38,24,.7) !important;box-shadow:0 1px 4px rgba(0,0,0,.25) !important}
+.header .wg-hdr-row .header-layer-label{font-size:9.5px !important;color:#e8eee9 !important;letter-spacing:.3px}
+.header .wg-hdr-row select{height:24px !important;width:180px !important;font-size:11.5px !important;font-weight:600 !important;color:#22412f !important;background-color:#f4f7f4 !important;padding:0 22px 0 10px !important}
+.header .wg-hdr-row .header-icon-btn{width:24px !important;height:24px !important;flex:0 0 24px !important;font-size:11px;background:rgba(244,247,244,.9) !important;color:#22412f !important}
+@media (min-width:761px){.header{min-height:150px !important;padding-top:16px !important;padding-bottom:22px !important}}
+@media (max-width:760px){.header h1{font-size:15.5px !important}.header .wg-hdr-row select{width:100% !important}}
+</style>
 </body>
 </html>
 
