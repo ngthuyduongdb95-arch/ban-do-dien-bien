@@ -6,6 +6,8 @@
 /* ĐƯỜNG LINK API DUY NHẤT của WebGIS (Apps Script WEBGIS_API.gs → Triển khai → Ứng dụng web).
    Khi tạo bản triển khai mới, chỉ cần dán link mới vào dòng dưới. */
 window.WEBGIS_API_URL="https://script.google.com/macros/s/AKfycbwK0VUV63g1vBiz4S8RxlHpU11JWCudRT3A7R1lCrSw5QKgu_S3D6HEaGA3wdDX_xHe/exec";
+/* CÔNG TẮC ĐĂNG NHẬP & NHẬP LIỆU: false = WebGIS mở tự do như hiện nay, ẩn nút "Nhập liệu". Khi sẵn sàng (sau chấm sáng kiến, đã cài NHAP_LIEU.gs) đổi thành true. */
+window.WEBGIS_BAT_DANG_NHAP=false;
 </script>
 <script id="webgis-phien-dang-nhap">
 /* Phiên đăng nhập dùng chung với trang nhap-lieu.html (cùng khóa lưu 'wgNL2:phien').
@@ -4022,7 +4024,24 @@ document.addEventListener("DOMContentLoaded", function () {
       fetchApiRows(DAILY_DISEASE_API_URL).then(rows=>{dailyDiseaseRows=rows;}).catch(err=>{dailyLoadError=err.message||String(err);}),
       fetchApiRows(MONTHLY_DISEASE_API_URL).then(rows=>{monthlyDiseaseRows=rows;}).catch(err=>{monthlyLoadError=err.message||String(err);})
     ]);
+    await wgBuDuLieuBenh();
     updateTrend();
+    try{updateDamage();}catch(e){}
+  }
+  /* Dự phòng: máy chủ đang chạy bản API mà dữ liệu theo ngày chỉ có DTLCP (thiếu Cúm gia cầm, VDNC, Dại)
+     → lấy các bản ghi của bệnh còn thiếu từ API báo cáo theo kỳ (type=bangky, đọc sheet "Dịch bệnh"), từ 01/01 đến hôm nay. */
+  async function wgBuDuLieuBenh(){
+    try{
+      const co=new Set(trendRows.map(trendDiseaseKey)),thieu=["CGC","VDNC","DAI"].filter(k=>!co.has(k));
+      if(!thieu.length) return;
+      const CR=wgCalRange(),iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+      const r=await fetch(window.WEBGIS_API_URL+"?type=bangky&from="+iso(CR.start)+"&to="+iso(CR.end),{cache:"no-store"});const j=await r.json();
+      if(!j||!Array.isArray(j.dichBenh)) return;
+      const TEN={CGC:["Cúm gia cầm","Số gia cầm chết, tiêu hủy"],VDNC:["Viêm da nổi cục","Số trâu, bò mắc bệnh"],DAI:["Bệnh dại","Số động vật chết, tiêu hủy"]};
+      const them=j.dichBenh.filter(x=>thieu.includes(x.ma)).map(x=>({"Ngày":x.ngay,"Mã bệnh":x.ma,"Tên bệnh":TEN[x.ma][0],"Số con theo chỉ tiêu":x.ma==="VDNC"?Number(x.mac)||0:Number(x.chet)||0,
+        "Trọng lượng tiêu hủy (kg)":Number(x.kg)||"","Xã":x.xa||"","Thôn/bản":x.thon||"","Tên hộ":x.ho||"","Chỉ tiêu":TEN[x.ma][1]})).filter(x=>x["Số con theo chỉ tiêu"]>0);
+      if(them.length){trendRows=trendRows.concat(them);window.__wgTrendBu=them;}
+    }catch(e){console.warn("Không bổ sung được dữ liệu CGC/VDNC/Dại:",e);}
   }
   // Kỳ, tháng theo đúng quy ước báo cáo: kỳ 05–14, 15–24, 25–04; tháng N = 15/(N-1) – 14/N.
   function wgReportPeriod(d){
@@ -4144,7 +4163,14 @@ document.addEventListener("DOMContentLoaded", function () {
     // Với VDNC biểu diễn số con mắc bệnh; các lớp bệnh còn lại chỉ biểu diễn số con tiêu hủy.
     const isVDNC = key === "VDNC";
     const valueKeys = cfg.deathKeys;
-    const chartLabel = (key === "VDNC" || key === "DAI") ? "Số con mắc bệnh" : "Số con chết";
+    const chartLabel = key === "VDNC" ? "Số con mắc bệnh" : "Số con chết/tiêu hủy";
+    // Ưu tiên dữ liệu theo ngày (cùng nguồn với 2 biểu đồ kia), năm dương lịch 01/01 → hôm nay; không có thì dùng bảng tổng hợp như cũ.
+    const tRows=trendRows.filter(r=>trendDiseaseKey(r)===key);
+    if(tRows.length){const CR=wgCalRange();
+      tRows.forEach(r=>{const d=parseTrendDate(firstValue(r,["Ngày","Ngày ghi nhận","Ngày xảy ra","Ngày tiêu hủy","Ngày cập nhật"]));if(!d||d<CR.start||d>CR.end)return;
+        const v=trendValue(r,key,false);const name=String(firstValue(r,["Xã","Tên xã"])||"").trim();if(v===null||!name)return;map.set(name,(map.get(name)||0)+v);});
+      for(const [k,v] of [...map]) if(!(v>0)) map.delete(k);
+    } else
     data.forEach(r=>{
       // Biểu đồ thiệt hại chỉ tính lũy kế từ 01/01 đến ngày báo cáo.
       if(!inCurrentYearToReport(r,cfg,data)) return;
@@ -4158,7 +4184,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const labels=sortedEntries.map(([name])=>name);
     const values=sortedEntries.map(([,value])=>value);
     const note=document.getElementById("damageNote");
-    if(note) note.textContent=cfg.label+" · "+chartLabel.toLowerCase()+" theo xã/phường (theo trường dữ liệu tổng hợp)";
+    if(note) note.textContent=cfg.label+" · "+chartLabel.toLowerCase()+" theo xã/phường "+(tRows.length?"lũy kế từ 01/01 đến "+wgFmt(wgCalRange().end)+"/"+wgCalRange().y+" (dữ liệu theo ngày)":"(theo trường dữ liệu tổng hợp)");
     const canvas=document.getElementById("chartDamageXa");
     if(damageChart) { damageChart.destroy(); damageChart=null; }
     if(canvas && window.Chart && window.Chart.getChart(canvas)) window.Chart.getChart(canvas).destroy();
@@ -8676,7 +8702,7 @@ bất cứ lúc nào: bấm nút <strong>Hướng dẫn sử dụng</strong> ở
   var row=document.createElement('div');row.className='wg-hdr-row';
   if(g)row.appendChild(g);
   // Nút mở trang nhập liệu của xã (đăng nhập)
-  const nl=document.createElement('a');nl.href='./nhap-lieu.html';nl.className='wg-guide-btn';nl.id='btnNhapLieu';nl.title='Xã/phường đăng nhập để cập nhật số liệu';nl.innerHTML='<i class="fa-solid fa-pen-to-square"></i><span>Nhập liệu</span>';nl.style.textDecoration='none';row.appendChild(nl);
+  const nl=document.createElement('a');if(!window.WEBGIS_BAT_DANG_NHAP)nl.style.display='none';nl.href='./nhap-lieu.html';nl.className='wg-guide-btn';nl.id='btnNhapLieu';nl.title='Xã/phường đăng nhập để cập nhật số liệu';nl.innerHTML='<i class="fa-solid fa-pen-to-square"></i><span>Nhập liệu</span>';nl.style.textDecoration='none';row.appendChild(nl);
   if(c)row.appendChild(c);
   if(t&&t.nextSibling)h.insertBefore(row,t.nextSibling);else h.appendChild(row);
   /* Ảnh nền 2172x724; đàn vật nuôi nằm khoảng 68–99% chiều ngang, 60–84% chiều cao ảnh */
@@ -8770,7 +8796,7 @@ bất cứ lúc nào: bấm nút <strong>Hướng dẫn sử dụng</strong> ở
     const isMac=key==='VDNC';
     const dang=new Set(((j&&j.data)||[]).filter(r=>norm(pick(r,k=>k==='trang thai')).includes('dang co dich')).map(r=>String(pick(r,k=>k==='ten xa')||'').trim()));
     let list;
-    const trRows=(tr&&Array.isArray(tr.data))?tr.data.filter(r=>{const n=norm(String(r['Mã bệnh']||r['Tên bệnh']||''));return key==='DTLCP'?/dtlcp|chau phi/.test(n):key==='CGC'?/cgc|cum/.test(n):key==='VDNC'?/vdnc|noi cuc/.test(n):/(^|\s)dai(\s|$)/.test(n);}):[];
+    const trRows=(tr&&Array.isArray(tr.data)?tr.data:[]).concat(window.__wgTrendBu||[]).filter(r=>{const n=norm(String(r['Mã bệnh']||r['Tên bệnh']||''));return key==='DTLCP'?/dtlcp|chau phi/.test(n):key==='CGC'?/cgc|cum/.test(n):key==='VDNC'?/vdnc|noi cuc/.test(n):/(^|\s)dai(\s|$)/.test(n);}):[];
     if(trRows.length&&window.wgCalRange){ // năm dương lịch 01/01 – hôm nay (năm lưu trữ: 31/12), cộng theo xã
       const CR=window.wgCalRange(),by=new Map();
       trRows.forEach(r=>{const m=String(r['Ngày']||'').match(/^(\d{4})-(\d{2})-(\d{2})/);if(!m)return;const d=new Date(+m[1],+m[2]-1,+m[3]);if(d<CR.start||d>CR.end)return;
@@ -8981,7 +9007,7 @@ body.wg-locked>*:not(#wgLogin){filter:blur(3px);pointer-events:none;user-select:
     mount();
   }
   async function check(){
-    if(!API)return;
+    if(!API||!window.WEBGIS_BAT_DANG_NHAP)return; // công tắc đang tắt: không hỏi đăng nhập
     if(!window.WEBGIS_TOKEN){
       // Chưa có phiên: hỏi máy chủ có chức năng đăng nhập chưa (gọi 'me' không mã phiên)
       const j=await post('me').catch(()=>({__noLogin:true}));
