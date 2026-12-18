@@ -7,6 +7,49 @@
    Khi tạo bản triển khai mới, chỉ cần dán link mới vào dòng dưới. */
 window.WEBGIS_API_URL="https://script.google.com/macros/s/AKfycbwK0VUV63g1vBiz4S8RxlHpU11JWCudRT3A7R1lCrSw5QKgu_S3D6HEaGA3wdDX_xHe/exec";
 </script>
+<script id="webgis-phien-dang-nhap">
+/* Phiên đăng nhập dùng chung với trang nhap-lieu.html (cùng khóa lưu 'wgNL2:phien').
+   Mọi lệnh gọi API (GET) tự kèm tk=<mã phiên> để máy chủ kiểm tra khi bật bắt buộc đăng nhập. */
+(function(){
+  try{const p=JSON.parse(localStorage.getItem('wgNL2:phien')||'null');if(p&&p.token){window.WEBGIS_TOKEN=p.token;window.WEBGIS_USER=p.user;}}catch(e){}
+  if(!window.fetch)return;const orig=window.fetch.bind(window);
+  window.fetch=function(input,init){
+    const url=String(typeof input==='string'?input:(input&&input.url)||'');
+    // Dữ liệu bản đồ (deployment cũ không kiểm tra đăng nhập) → lấy qua API chính, có mã phiên
+    if(window.WEBGIS_TOKEN&&window.WEBGIS_API_URL&&/AKfycbxvF3U6/.test(url)){
+      return orig(window.WEBGIS_API_URL+'?type=tonghop&tk='+encodeURIComponent(window.WEBGIS_TOKEN),{cache:'no-store'}).then(r=>r.json()).then(j=>{
+        if(j&&j.canDangNhap&&window.wgHienDangNhap)window.wgHienDangNhap(j.error);
+        return new Response(JSON.stringify(j&&Array.isArray(j.data)?j.data:(Array.isArray(j)?j:[])),{status:200,headers:{'content-type':'application/json'}});});
+    }
+    if(window.WEBGIS_TOKEN&&window.WEBGIS_API_URL&&url.indexOf(window.WEBGIS_API_URL)===0&&!/[?&]tk=/.test(url)&&!(init&&init.method&&init.method!=='GET')){
+      const u=url+(url.indexOf('?')>=0?'&':'?')+'tk='+encodeURIComponent(window.WEBGIS_TOKEN);input=(typeof input==='string')?u:new Request(u,input);}
+    return orig(input,init).then(res=>{
+      // Máy chủ báo cần đăng nhập → hiện màn hình đăng nhập
+      if(url.indexOf(window.WEBGIS_API_URL||'#')===0&&res.ok){res.clone().json().then(j=>{if(j&&j.canDangNhap&&window.wgHienDangNhap)window.wgHienDangNhap(window.WEBGIS_TOKEN?null:'');}).catch(()=>{});}
+      return res;});
+  };
+})();
+</script>
+<script id="webgis-nam-xem">
+/* Xem số liệu năm cũ: index.html?nam=2026 → mọi lệnh gọi API kèm nam=2026 (API đọc bản lưu trữ của năm đó);
+   dữ liệu bản đồ (sheets.js) lấy từ bản lưu trữ qua API type=tonghop. Không có ?nam → năm hiện tại, chạy như cũ. */
+(function(){
+  const cur=new Date().getFullYear(),n=Number(new URLSearchParams(location.search).get('nam'))||0;
+  window.WEBGIS_NAM_HIEN_TAI=cur;window.WEBGIS_NAM_XEM=(n>=2000&&n<cur)?n:0;
+  // "Hôm nay" dùng cho biểu đồ: năm cũ thì tính đến 14/12 của năm đó (hết tháng báo cáo 12).
+  window.wgToday=function(){const d=window.WEBGIS_NAM_XEM?new Date(window.WEBGIS_NAM_XEM,11,14):new Date();d.setHours(0,0,0,0);return d;};
+  if(!window.WEBGIS_NAM_XEM||!window.fetch)return;
+  const NAM=window.WEBGIS_NAM_XEM,orig=window.fetch.bind(window);
+  window.fetch=function(input,init){
+    let url=String(typeof input==='string'?input:(input&&input.url)||'');
+    if(/AKfycbxvF3U6/.test(url)){
+      return orig(window.WEBGIS_API_URL+'?type=tonghop&nam='+NAM,{cache:'no-store'}).then(r=>r.json()).then(j=>new Response(JSON.stringify(j&&Array.isArray(j.data)?j.data:[]),{status:200,headers:{'content-type':'application/json'}}));
+    }
+    if(window.WEBGIS_API_URL&&url.indexOf(window.WEBGIS_API_URL)===0&&!/[?&]nam=/.test(url)){url+=(url.indexOf('?')>=0?'&':'?')+'nam='+NAM;input=(typeof input==='string')?url:new Request(url,input);}
+    return orig(input,init);
+  };
+})();
+</script>
 <script id="webgis-21-ngay-detail">
 /* Trạng thái dịch luôn tính lại theo ngày hôm nay cho bảng chi tiết GIS_DTLCP / GIS_CGC / GIS_VDNC / GIS_DAI
    (kể cả khi API trên máy chủ chưa triển khai bản mới): xã "Đang có dịch" mà ca cuối cách hôm nay từ 21 ngày trở lên
@@ -3993,9 +4036,16 @@ document.addEventListener("DOMContentLoaded", function () {
     let y=d.getFullYear(),m=d.getMonth()+1; if(d.getDate()>=15){m++; if(m>12){m=1;y++;}} return {year:y,month:m};
   }
   function wgFmt(d){return String(d.getDate()).padStart(2,"0")+"/"+String(d.getMonth()+1).padStart(2,"0");}
+  // Biểu đồ dịch bệnh tính theo NĂM DƯƠNG LỊCH 01/01 – 31/12: chia tuần 10 ngày 01–10, 11–20, 21–cuối tháng.
+  function wgCalPeriod(d){const y=d.getFullYear(),m=d.getMonth(),day=d.getDate();
+    if(day<=10)return {start:new Date(y,m,1),end:new Date(y,m,10)};if(day<=20)return {start:new Date(y,m,11),end:new Date(y,m,20)};return {start:new Date(y,m,21),end:new Date(y,m+1,0)};}
+  function wgCalRange(){ // {y, start: 01/01, end: hôm nay (năm hiện tại) hoặc 31/12 (năm lưu trữ)}
+    const t=(window.wgToday?window.wgToday():new Date());t.setHours(0,0,0,0);const y=window.WEBGIS_NAM_XEM?Number(window.WEBGIS_NAM_XEM):t.getFullYear();
+    const end=window.WEBGIS_NAM_XEM?new Date(y,11,31):t;return {y,start:new Date(y,0,1),end};}
+  window.wgCalRange=wgCalRange;
   function wgChartRows(key){ // nguồn thống nhất: dữ liệu ngày (API type=trend, đọc trực tiếp file nguồn); bệnh khác dùng nguồn cũ nếu API chưa có
     const t=trendRows.filter(r=>trendDiseaseKey(r)===key);
-    if(t.length||key==="DTLCP") return {rows:t,summary:false,src:"dữ liệu theo ngày (file nguồn DTLCP / sheet Dịch bệnh)"};
+    if(t.length||key==="DTLCP") return {rows:t,summary:false,src:"dữ liệu dịch bệnh theo ngày"};
     return {rows:dailyDiseaseRows,summary:true,src:"GIS_BIEU_DO_NGAY"};
   }
   function wgLastDate(rows){let mx=null;rows.forEach(r=>{const d=parseTrendDate(firstValue(r,["Ngày","Ngày ghi nhận","Ngày xảy ra","Ngày tiêu hủy","Ngày cập nhật"]));if(d&&(!mx||d>mx))mx=d;});return mx;}
@@ -4030,26 +4080,26 @@ document.addEventListener("DOMContentLoaded", function () {
       const date=parseTrendDate(dateRaw);
       const value=trendValue(row,key,isDailySummary);
       if(!date || value===null){skipped++;return;}
-      const rp=wgReportPeriod(date);
+      const CR=wgCalRange();if(date<CR.start||date>CR.end){skipped++;return;}
+      const rp=wgCalPeriod(date);
       const id=rp.start.getTime();
       if(!buckets.has(id)) buckets.set(id,{value:0,start:rp.start,end:rp.end});
       buckets.get(id).value+=value;
     });
-    // Chỉ năm báo cáo hiện tại: từ kỳ chứa 01/01 đến kỳ hiện tại; kỳ không phát sinh = 0.
-    const today=new Date(); today.setHours(0,0,0,0);
-    const yStart=wgReportPeriod(new Date(today.getFullYear(),0,1)).start;
-    const sorted=[]; let cur=new Date(yStart);
-    while(cur<=today){const rp=wgReportPeriod(cur);const b=buckets.get(rp.start.getTime());sorted.push({value:b?b.value:0,start:rp.start,end:rp.end});cur=new Date(rp.end.getFullYear(),rp.end.getMonth(),rp.end.getDate()+1);}
+    // Năm dương lịch: từ 01/01 đến hôm nay (năm lưu trữ: đến 31/12); khoảng 10 ngày không phát sinh = 0.
+    const CR=wgCalRange(),today=CR.end;
+    const sorted=[]; let cur=new Date(CR.start);
+    while(cur<=today){const rp=wgCalPeriod(cur);const b=buckets.get(rp.start.getTime());sorted.push({value:b?b.value:0,start:rp.start,end:rp.end});cur=new Date(rp.end.getFullYear(),rp.end.getMonth(),rp.end.getDate()+1);}
     const wgLast=wgLastDate(sourceRows);
     const labels=sorted.map(b=>`${wgFmt(b.start)}–${wgFmt(b.end)}`);
     const values=sorted.map(b=>b.value);
     const metric=key==="VDNC"?"Số con mắc bệnh":"Số con chết/tiêu hủy";
     if(note) note.textContent=sorted.length
-      ? `${cfg.label} · ${metric} theo kỳ báo cáo (05–14, 15–24, 25–04) năm ${today.getFullYear()}; nguồn: ${wgSrc.src}${wgLast?` · số liệu đến ngày ${wgFmt(wgLast)}/${wgLast.getFullYear()}`:""}${skipped?` · ${skipped} dòng thiếu ngày/chỉ tiêu đã bỏ qua`:""}.`
+      ? `${cfg.label} · ${metric} theo từng 10 ngày (01–10, 11–20, 21–cuối tháng) từ 01/01 năm ${CR.y}; nguồn: ${wgSrc.src} · ${window.WEBGIS_NAM_XEM?`năm lưu trữ ${window.WEBGIS_NAM_XEM}, từ 01/01 đến 31/12/${window.WEBGIS_NAM_XEM}`:`tính đến ngày ${wgFmt(today)}/${today.getFullYear()}${wgLast&&wgLast<=today?` (ca phát sinh gần nhất: ${wgFmt(wgLast)}/${wgLast.getFullYear()})`:""}`}${skipped?` · ${skipped} dòng thiếu ngày/chỉ tiêu đã bỏ qua`:""}.`
       : `${cfg.label}: chưa có số liệu phù hợp (nguồn: ${wgSrc.src}).`;
     if(!canvas || !window.Chart) return;
     const colors={DTLCP:"#e53935",CGC:"#2e7d32",VDNC:"#1976d2",DAI:"#6a35d1"};
-    new Chart(canvas,{type:"line",data:{labels,datasets:[{label:`${metric} – ${cfg.label}`,data:values,borderColor:colors[key],backgroundColor:colors[key]+"22",borderWidth:2,pointRadius:3,tension:.2,fill:false,spanGaps:false}]},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},plugins:{legend:{display:true,position:"bottom",labels:{boxWidth:10,font:{size:9}}},tooltip:{callbacks:{title:items=>{const b=sorted[items[0].dataIndex];return b?`Kỳ ${wgFmt(b.start)}/${b.start.getFullYear()} – ${wgFmt(b.end)}/${b.end.getFullYear()}`:"";},label:ctx=>`${metric}: ${Number(ctx.raw||0).toLocaleString("vi-VN")} con`}}},scales:{x:{ticks:{autoSkip:true,maxRotation:55,font:{size:8}},grid:{display:false}},y:{beginAtZero:true,title:{display:true,text:"Số con"},ticks:{precision:0,font:{size:9}}}}}});
+    new Chart(canvas,{type:"line",data:{labels,datasets:[{label:`${metric} – ${cfg.label}`,data:values,borderColor:colors[key],backgroundColor:colors[key]+"22",borderWidth:2,pointRadius:3,tension:.2,fill:false,spanGaps:false}]},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},plugins:{legend:{display:true,position:"bottom",labels:{boxWidth:10,font:{size:9}}},tooltip:{callbacks:{title:items=>{const b=sorted[items[0].dataIndex];const e=b&&b.end>today?today:b&&b.end;return b?`${wgFmt(b.start)} – ${wgFmt(e)}/${e.getFullYear()}`:"";},label:ctx=>`${metric}: ${Number(ctx.raw||0).toLocaleString("vi-VN")} con`}}},scales:{x:{ticks:{autoSkip:true,maxRotation:55,font:{size:8}},grid:{display:false}},y:{beginAtZero:true,title:{display:true,text:"Số con"},ticks:{precision:0,font:{size:9}}}}}});
   }
   function updateMonthlyChart(key){
     const canvas=document.getElementById("chartMonthly"), note=document.getElementById("monthlyNote");
@@ -4061,10 +4111,10 @@ document.addEventListener("DOMContentLoaded", function () {
     let year=null, found=0;
     const wgM=wgChartRows(key); let wgLastM=null;
     if(!wgM.summary){
-      // Tháng báo cáo: Tháng N = 15/(N-1) – 14/N; năm báo cáo hiện tại. Tháng đã qua mà không phát sinh = 0; tháng chưa tới để trống.
-      const today=new Date(); const cur=wgReportMonth(today); year=cur.year;
-      for(let m=1;m<=(cur.year===year?cur.month:12);m++) values[m-1]=0;
-      wgM.rows.forEach(r=>{const d=parseTrendDate(firstValue(r,["Ngày","Ngày ghi nhận","Ngày xảy ra","Ngày tiêu hủy","Ngày cập nhật"])),v=trendValue(r,key,false);if(!d||v===null)return;if(!wgLastM||d>wgLastM)wgLastM=d;const rm=wgReportMonth(d);if(rm.year!==year)return;values[rm.month-1]=(values[rm.month-1]||0)+v;found++;});
+      // Tháng dương lịch 01 – cuối tháng, năm 01/01 – 31/12. Tháng đã qua mà không phát sinh = 0; tháng chưa tới để trống.
+      const CR=wgCalRange();year=CR.y;
+      for(let m=1;m<=CR.end.getMonth()+1;m++) values[m-1]=0;
+      wgM.rows.forEach(r=>{const d=parseTrendDate(firstValue(r,["Ngày","Ngày ghi nhận","Ngày xảy ra","Ngày tiêu hủy","Ngày cập nhật"])),v=trendValue(r,key,false);if(!d||v===null)return;if(d<CR.start||d>CR.end)return;if(!wgLastM||d>wgLastM)wgLastM=d;values[d.getMonth()]=(values[d.getMonth()]||0)+v;found++;});
     }else{
       const diseaseCol=key==="CGC"?"CGC":(key==="VDNC"?"VDNC":"DẠI");
       const rows=monthlyDiseaseRows;
@@ -4084,8 +4134,8 @@ document.addEventListener("DOMContentLoaded", function () {
     const source=wgM.summary?"GIS_BIEU_DO_THANG":wgM.src;
     if(note) note.textContent=wgM.summary
       ?(found?`${cfg.label} · ${metric} theo tháng; nguồn: ${source}. Tháng chưa có dữ liệu được để trống.`:`${cfg.label}: chưa có số liệu tháng phù hợp trong ${source}; không tự điền số 0.`)
-      :`${cfg.label} · ${metric} theo tháng báo cáo (tháng N: 15/N-1 – 14/N) năm ${year}; nguồn: ${source}${wgLastM?` · số liệu đến ngày ${wgFmt(wgLastM)}/${wgLastM.getFullYear()}`:""}. Tháng chưa tới để trống.`;
-    new Chart(canvas,{type:"bar",data:{labels,datasets:[{label:`${metric} – ${cfg.label}`,data:values,backgroundColor:colors[key],borderRadius:4,maxBarThickness:36}]},options:{responsive:true,maintainAspectRatio:false,spanGaps:false,plugins:{legend:{display:true,position:"bottom",labels:{boxWidth:10,font:{size:9}}},tooltip:{callbacks:{title:items=>{const m=items[0].dataIndex+1;if(wgM.summary||!year)return `Tháng ${m}`;const a=new Date(year,m-2,15),b=new Date(year,m-1,14);return `Tháng ${m}: ${wgFmt(a)}/${a.getFullYear()} – ${wgFmt(b)}/${b.getFullYear()}`;},label:ctx=>ctx.raw===null?"Chưa có số liệu":`${metric}: ${Number(ctx.raw||0).toLocaleString("vi-VN")} con`}}},scales:{x:{grid:{display:false},ticks:{font:{size:9}}},y:{beginAtZero:true,title:{display:true,text:"Số con"},ticks:{precision:0,font:{size:9}}}}}});
+      :`${cfg.label} · ${metric} theo tháng (01 – cuối tháng) năm ${year}, từ 01/01; nguồn: ${source} · tính đến ngày ${wgFmt(wgCalRange().end)}/${wgCalRange().end.getFullYear()}${wgLastM?` (ca gần nhất: ${wgFmt(wgLastM)}/${wgLastM.getFullYear()})`:""}. Tháng chưa tới để trống.`;
+    new Chart(canvas,{type:"bar",data:{labels,datasets:[{label:`${metric} – ${cfg.label}`,data:values,backgroundColor:colors[key],borderRadius:4,maxBarThickness:36}]},options:{responsive:true,maintainAspectRatio:false,spanGaps:false,plugins:{legend:{display:true,position:"bottom",labels:{boxWidth:10,font:{size:9}}},tooltip:{callbacks:{title:items=>{const m=items[0].dataIndex+1;if(wgM.summary||!year)return `Tháng ${m}`;const a=new Date(year,m-1,1),b=new Date(year,m,0);return `Tháng ${m}/${year}: ${wgFmt(a)} – ${wgFmt(b)}`;},label:ctx=>ctx.raw===null?"Chưa có số liệu":`${metric}: ${Number(ctx.raw||0).toLocaleString("vi-VN")} con`}}},scales:{x:{grid:{display:false},ticks:{font:{size:9}}},y:{beginAtZero:true,title:{display:true,text:"Số con"},ticks:{precision:0,font:{size:9}}}}}});
   }
 
   function updateDamage(){
@@ -4157,7 +4207,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const {ChartRun}=window.docxCharts;
       const activeDisease=selected();
       const diseaseName=diseaseConfig[activeDisease] ? diseaseConfig[activeDisease].label : "Lớp dữ liệu không phải dịch bệnh";
-      const chartTitle=id==="chartTrend" ? ("Diễn biến dịch bệnh – "+diseaseName) : (id==="chartDamageXa" ? "Thiệt hại theo xã" : "Biểu đồ WebGIS");
+      const chartTitle=((this.closest(".chart-card")&&this.closest(".chart-card").querySelector(".chart-title")||{}).textContent||"").replace(/^[^A-Za-zÀ-ỹ0-9]+/,"").trim()+(diseaseConfig[activeDisease]?" – "+diseaseName:"") || (id==="chartTrend" ? ("Diễn biến dịch bệnh – "+diseaseName) : (id==="chartDamageXa" ? "Thiệt hại theo xã" : "Biểu đồ WebGIS"));
       const labels=(chart.data.labels||[]).map(v=>String(v));
       const chartType=chart.config.type==="line" ? "line" : (chart.config.type==="pie" || chart.config.type==="doughnut" ? chart.config.type : "column");
       const series=(chart.data.datasets||[]).map((ds,i)=>({name:String(ds.label||("Số liệu "+(i+1))),values:(ds.data||[]).map(v=>{ if(v===null||v===undefined||v==="") return 0; if(typeof v==="object") return Number(v.y||0); const n=Number(String(v).replace(/,/g,"")); return Number.isFinite(n)?n:0; })})).filter(ds=>ds.values.length);
@@ -7148,7 +7198,9 @@ button,.tool-button,.map-control-button{font-weight:750}
     const d=toD(r[p+'_Ngày cuối'])||toD(r[p+'_Số ngày']);if(!d)return;
     const days=Math.floor((today-d)/86400000);if(days>=21){r[ks]='Đã qua 21 ngày';changed=true;}});
   });
-  if(changed){try{if(typeof calculateDamageRanges==='function')calculateDamageRanges();if(typeof refreshMap==='function')refreshMap();}catch(e){}}
+  if(changed){try{if(typeof calculateDamageRanges==='function')calculateDamageRanges();if(typeof refreshMap==='function')refreshMap();}catch(e){}
+   // Đếm lại thẻ KPI "đang có dịch" sau khi đã tính lại trạng thái 21 ngày.
+   try{if(window.dashboard&&typeof window.dashboard.update==='function')window.dashboard.update();}catch(e){}}
  }
  setInterval(fix,1500);
 })();
@@ -8622,7 +8674,10 @@ bất cứ lúc nào: bấm nút <strong>Hướng dẫn sử dụng</strong> ở
   var h=document.querySelector('.header');if(!h)return;
   var g=document.getElementById('btnGuide'),c=h.querySelector('.header-controls'),t=h.querySelector('h1');
   var row=document.createElement('div');row.className='wg-hdr-row';
-  if(g)row.appendChild(g);if(c)row.appendChild(c);
+  if(g)row.appendChild(g);
+  // Nút mở trang nhập liệu của xã (đăng nhập)
+  const nl=document.createElement('a');nl.href='./nhap-lieu.html';nl.className='wg-guide-btn';nl.id='btnNhapLieu';nl.title='Xã/phường đăng nhập để cập nhật số liệu';nl.innerHTML='<i class="fa-solid fa-pen-to-square"></i><span>Nhập liệu</span>';nl.style.textDecoration='none';row.appendChild(nl);
+  if(c)row.appendChild(c);
   if(t&&t.nextSibling)h.insertBefore(row,t.nextSibling);else h.appendChild(row);
   /* Ảnh nền 2172x724; đàn vật nuôi nằm khoảng 68–99% chiều ngang, 60–84% chiều cao ảnh */
   var R=724/2172,TOP=.60,BOT=.84;
@@ -8660,6 +8715,289 @@ bất cứ lúc nào: bấm nút <strong>Hướng dẫn sử dụng</strong> ở
 @media (min-width:761px){.header{min-height:150px !important;padding-top:16px !important;padding-bottom:22px !important}}
 @media (max-width:760px){.header h1{font-size:15.5px !important}.header .wg-hdr-row select{width:100% !important}}
 </style>
+
+<style id="webgis-bieu-do-theo-lop-css">
+.comparison-card{min-width:0;overflow:hidden}
+.comparison-card .comparison-table-wrap{overflow:auto;max-width:100%}
+.comparison-card .comparison-table{width:100%;table-layout:auto;font-size:12.5px;border-collapse:collapse}
+.comparison-card .comparison-table th,.comparison-card .comparison-table td{padding:6px 7px;font-size:12.5px;line-height:1.35;border-bottom:1px solid #e6edf3;vertical-align:middle}
+.comparison-card .comparison-table th{font-size:12px;background:#f3f7fa;color:#24445d;white-space:nowrap}
+.comparison-card .comparison-table td:not(:first-child),.comparison-card .comparison-table th:not(:first-child){text-align:right;white-space:nowrap}
+.comparison-card .comparison-subtitle{font-size:12px;line-height:1.45;color:#5d6d79;margin:2px 0 6px}
+.wg-lop-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.wg-lop-tbl td{padding:6px 7px;border-bottom:1px solid #e6edf3}.wg-lop-tbl td:last-child{text-align:right;font-weight:700;white-space:nowrap}
+.wg-lop-tbl tr.sub td{color:#5d6d79;font-weight:400}.wg-lop-tbl tr.sub td:first-child{padding-left:18px}
+</style>
+<script id="webgis-bieu-do-theo-lop">
+/* Biểu đồ theo từng lớp dữ liệu:
+   - Lớp dịch bệnh: giữ biểu đồ diễn biến, theo tháng; biểu đồ "theo xã" lấy CÙNG NGUỒN bảng Chi tiết (khớp thẻ KPI).
+   - Tỷ lệ tiêm phòng dại / Kiểm soát giết mổ / Cơ sở thuốc thú y: biểu đồ và bảng tổng hợp riêng thay cho ô "không áp dụng". */
+(function(){
+  if(!window.Chart) return;
+  // Biểu đồ đã bị thay thế (destroy) thì bỏ qua resize/update từ đoạn mã cũ.
+  ['resize','update','render'].forEach(m=>{const f=Chart.prototype[m];if(f&&!f.__wg){const g=function(...a){if(!this.canvas||!this.ctx)return;return f.apply(this,a);};g.__wg=1;Chart.prototype[m]=g;}});
+  const API=window.WEBGIS_API_URL;
+  const norm=v=>String(v??'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[đĐ]/g,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const num=v=>{if(typeof v==='number')return isFinite(v)?v:0;const n=Number(String(v??'').replace(/\s/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(/,/g,'.'));return isFinite(n)?n:0;};
+  const fmt=n=>Number(n||0).toLocaleString('vi-VN',{maximumFractionDigits:1});
+  const pick=(r,test)=>{for(const k of Object.keys(r||{}))if(test(norm(k)))return r[k];return '';};
+  const el=id=>document.getElementById(id);
+  const cards=()=>[...document.querySelectorAll('#chartSection .chart-card')];
+  const ORIG=cards().map(c=>({title:c.querySelector('.chart-title')?.textContent||''}));
+  const DISEASE={DTLCP:1,CGC:1,VDNC:1,DAI:1};
+  const COLORS={DTLCP:'#e53935',CGC:'#2e7d32',VDNC:'#1976d2',DAI:'#6a35d1'};
+  const cache={};
+  async function getJson(q){if(cache[q])return cache[q];cache[q]=fetch(API+q,{cache:'no-store'}).then(r=>r.json()).catch(()=>null);return cache[q];}
+  let mine=new Set(); // ghi chú do script này đặt, để không vẽ lặp
+  function setNote(id,t){const n=el(id);if(n){n.textContent=t;mine.add(id+'|'+t);}}
+  function setCard(i,title,show=true){const c=cards()[i];if(!c)return;c.style.display=show?'':'none';const t=c.querySelector('.chart-title');if(t&&title!=null)t.textContent=title;}
+  function draw(canvasId,cfg){const cv=el(canvasId);if(!cv)return;const old=Chart.getChart(cv);if(old)old.destroy();
+    cfg.options=Object.assign({responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:'bottom',labels:{boxWidth:10,font:{size:9}}}}},cfg.options||{});new Chart(cv,cfg);}
+  const xTicks={grid:{display:false},ticks:{autoSkip:false,maxRotation:70,minRotation:45,font:{size:8}}};
+  const yNum=t=>({beginAtZero:true,title:{display:true,text:t},ticks:{precision:0,font:{size:9}}});
+  const tip=u=>({callbacks:{label:c=>`${c.dataset.label}: ${fmt(c.raw)}${u||''}`}});
+  function cmpShow(isTable,html,title,sub){const c=cards()[3];if(!c)return;c.style.display='';
+    const wrap=c.querySelector('.comparison-table-wrap'),subEl=c.querySelector('.comparison-subtitle'),btn=c.querySelector('#btnDownloadComparison');
+    let box=c.querySelector('.wg-lop-box');if(!box){box=document.createElement('div');box.className='wg-lop-box comparison-table-wrap';wrap.after(box);}
+    wrap.style.display=isTable?'':'none';box.style.display=isTable?'none':'';if(btn)btn.style.display=isTable?'':'none';
+    if(!isTable){box.innerHTML=html;c.querySelector('.chart-title').textContent=title;if(subEl){subEl.dataset.orig=subEl.dataset.orig||subEl.textContent;subEl.textContent=sub||'';}}
+    else{c.querySelector('.chart-title').textContent=ORIG[3].title;if(subEl&&subEl.dataset.orig&&subEl.textContent===''){subEl.textContent=subEl.dataset.orig;}}}
+  const row=(a,b,sub)=>`<tr class="${sub?'sub':''}"><td>${a}</td><td>${b}</td></tr>`;
+
+  /* ---------- Lớp dịch bệnh: biểu đồ theo xã từ bảng Chi tiết ---------- */
+  async function diseaseByXa(key){
+    const [j,tr]=await Promise.all([getJson('?type=detail&sheet=GIS_'+key),getJson('?type=trend')]);if(currentKey()!==key)return;
+    const isMac=key==='VDNC';
+    const dang=new Set(((j&&j.data)||[]).filter(r=>norm(pick(r,k=>k==='trang thai')).includes('dang co dich')).map(r=>String(pick(r,k=>k==='ten xa')||'').trim()));
+    let list;
+    const trRows=(tr&&Array.isArray(tr.data))?tr.data.filter(r=>{const n=norm(String(r['Mã bệnh']||r['Tên bệnh']||''));return key==='DTLCP'?/dtlcp|chau phi/.test(n):key==='CGC'?/cgc|cum/.test(n):key==='VDNC'?/vdnc|noi cuc/.test(n):/(^|\s)dai(\s|$)/.test(n);}):[];
+    if(trRows.length&&window.wgCalRange){ // năm dương lịch 01/01 – hôm nay (năm lưu trữ: 31/12), cộng theo xã
+      const CR=window.wgCalRange(),by=new Map();
+      trRows.forEach(r=>{const m=String(r['Ngày']||'').match(/^(\d{4})-(\d{2})-(\d{2})/);if(!m)return;const d=new Date(+m[1],+m[2]-1,+m[3]);if(d<CR.start||d>CR.end)return;
+        const ct=norm(String(r['Chỉ tiêu']||''));if(isMac?!/mac/.test(ct)||/chet|tieu huy/.test(ct):/khoi luong|trong luong/.test(ct)||(/mac/.test(ct)&&!/chet|tieu huy/.test(ct)))return;
+        const xa=String(r['Xã']||'').trim();if(!xa)return;by.set(xa,(by.get(xa)||0)+(Number(r['Số con theo chỉ tiêu'])||0));});
+      list=[...by].map(([xa,v])=>({xa,v,dang:dang.has(xa)}));}
+    else{if(!j||!Array.isArray(j.data))return;
+      list=j.data.map(r=>({xa:String(pick(r,k=>k==='ten xa')||'').trim(),v:num(pick(r,k=>isMac?k.includes('mac'):(k.includes('tieu huy')||k==='so con chet'||k.startsWith('so con chet')))),dang:norm(pick(r,k=>k==='trang thai')).includes('dang co dich')}));}
+    list=list.filter(x=>x.xa&&x.v>0).sort((a,b)=>b.v-a.v||a.xa.localeCompare(b.xa,'vi'));
+    const lbl=isMac?'Số con mắc bệnh':'Số con chết/tiêu hủy';
+    draw('chartDamageXa',{type:'bar',data:{labels:list.map(x=>x.xa),datasets:[{label:lbl+' (lũy kế từ 01/01)',data:list.map(x=>x.v),backgroundColor:list.map(x=>x.dang?COLORS[key]:COLORS[key]+'88'),borderRadius:3,maxBarThickness:28}]},
+      options:{plugins:{legend:{display:true,position:'bottom',labels:{boxWidth:10,font:{size:9}}},tooltip:{callbacks:{label:c=>`${lbl}: ${fmt(c.raw)} con${list[c.dataIndex].dang?' · đang có dịch':''}`}}},scales:{x:xTicks,y:yNum('Số con')}}});
+    setCard(2,'📊 Thiệt hại theo xã/phường');
+    // Cảnh báo khi dữ liệu biểu đồ theo ngày cũ hơn bảng tổng hợp (máy chủ chưa triển khai API mới / chưa chạy lại script).
+    try{const pd=v=>{const m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?new Date(+m[1],+m[2]-1,+m[3]):null;};
+      let detMax=null;j.data.forEach(r=>{const d=pd(pick(r,k=>k.startsWith('ngay')&&k!=='ngay cap nhat'));if(d&&(!detMax||d>detMax))detMax=d;});
+      const note=el('trendNote')?.textContent||'',m=note.match(/gần nhất: (\d{2})\/(\d{2})\/(\d{4})/),chMax=m?new Date(+m[3],+m[2]-1,+m[1]):null;
+      let w=document.getElementById('wgStaleWarn');if(!w){w=document.createElement('div');w.id='wgStaleWarn';w.style.cssText='margin:4px 0 6px;padding:6px 9px;border-radius:6px;background:#fff7e6;border:1px solid #f5c26b;color:#8a4b00;font-size:11.5px;line-height:1.45';el('trendNote').after(w);}
+      const f=d=>String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear();
+      if(detMax&&(!chMax||(detMax-chMax)/864e5>=1)){w.style.display='';w.innerHTML=`⚠ Biểu đồ mới có số liệu đến <b>${chMax?f(chMax):'—'}</b>, trong khi bảng tổng hợp đã có ca ngày <b>${f(detMax)}</b>. Cần triển khai <b>WEBGIS_API.gs bản mới</b> (Phiên bản mới) hoặc chạy lại hàm <b>taoDuLieuBieuDoDichBenhTheoNgay</b> trong Apps Script.`;}
+      else w.style.display='none';}catch(e){}
+    setNote('damageNote',`${({DTLCP:'Dịch tả lợn Châu Phi',CGC:'Cúm gia cầm',VDNC:'Viêm da nổi cục',DAI:'Bệnh dại'})[key]} · ${lbl.toLowerCase()} lũy kế theo xã (${list.length} xã), cùng nguồn bảng Chi tiết; cột đậm = xã đang có dịch.`);
+  }
+
+  /* ---------- Tỷ lệ tiêm phòng dại ---------- */
+  function tiemDai(){
+    const info=window.__webgisDaiInfo;if(typeof info!=='function'||typeof geojsonData==='undefined'||!geojsonData||!geojsonData.features)return false;
+    const names=[...new Set(geojsonData.features.map(f=>{try{return getName(f);}catch(e){return '';}}).filter(Boolean))];
+    const rows=names.map(n=>Object.assign({xa:n},info(n)));
+    const has=rows.filter(r=>isFinite(r.rate));if(!has.length)return false;
+    const cls=v=>!isFinite(v)?4:v>=80?0:v>=50?1:v>0?2:3;const CC=['#1A9850','#F9C846','#FC8D59','#D73027','#C9D1D9'],CL=['≥ 80%','50 – 79,9%','Trên 0 – 49,9%','0%','Chưa có số liệu'];
+    const s=has.slice().sort((a,b)=>b.rate-a.rate||a.xa.localeCompare(b.xa,'vi'));
+    setCard(0,'📊 Tỷ lệ tiêm phòng dại theo xã/phường');
+    draw('chartTrend',{type:'bar',data:{labels:s.map(r=>r.xa),datasets:[{label:'Tỷ lệ tiêm (%)',data:s.map(r=>Math.round(r.rate*10)/10),backgroundColor:s.map(r=>CC[cls(r.rate)]),borderRadius:3,maxBarThickness:24,order:2},
+      {type:'line',label:'Mục tiêu 80%',data:s.map(()=>80),borderColor:'#1A9850',borderDash:[6,4],borderWidth:1.5,pointRadius:0,fill:false,order:1}]},
+      options:{plugins:{legend:{display:true,position:'bottom',labels:{boxWidth:10,font:{size:9}}},tooltip:{callbacks:{label:c=>c.datasetIndex?'Mục tiêu: 80%':`Tỷ lệ: ${fmt(c.raw)}% (${fmt(s[c.dataIndex].done)}/${fmt(s[c.dataIndex].herd)} con)`}}},scales:{x:xTicks,y:{beginAtZero:true,max:100,title:{display:true,text:'%'},ticks:{font:{size:9}}}}}});
+    setNote('trendNote',`Tỷ lệ = số liều vắc xin dại đã tiêm / tổng đàn chó, mèo; ${has.length} xã có số liệu. Đường nét đứt: mục tiêu 80%.`);
+    const cnt=[0,0,0,0,0];rows.forEach(r=>cnt[cls(r.rate)]++);
+    setCard(1,'📊 Số xã theo mức tỷ lệ tiêm');
+    draw('chartMonthly',{type:'bar',data:{labels:CL,datasets:[{label:'Số xã/phường',data:cnt,backgroundColor:CC,borderRadius:4,maxBarThickness:46}]},options:{plugins:{legend:{display:false},tooltip:tip(' xã')},scales:{x:{grid:{display:false},ticks:{font:{size:9}}},y:yNum('Số xã')}}});
+    setNote('monthlyNote',`Phân nhóm ${rows.length} xã/phường theo tỷ lệ tiêm phòng dại (cùng màu với bản đồ).`);
+    const left=has.map(r=>({xa:r.xa,v:Math.max(0,(r.herd||0)-(r.done||0))})).filter(r=>r.v>0).sort((a,b)=>b.v-a.v);
+    setCard(2,'📊 Chó, mèo chưa được tiêm theo xã');
+    draw('chartDamageXa',{type:'bar',data:{labels:left.map(r=>r.xa),datasets:[{label:'Số con chưa tiêm (tổng đàn − đã tiêm)',data:left.map(r=>r.v),backgroundColor:'#FC8D59',borderRadius:3,maxBarThickness:24}]},options:{plugins:{legend:{display:true,position:'bottom',labels:{boxWidth:10,font:{size:9}}},tooltip:tip(' con')},scales:{x:xTicks,y:yNum('Số con')}}});
+    setNote('damageNote',`Xã còn nhiều chó, mèo chưa tiêm đứng đầu – ưu tiên tiêm bổ sung.`);
+    const herd=has.reduce((a,r)=>a+(r.herd||0),0),done=has.reduce((a,r)=>a+(r.done||0),0);
+    cmpShow(false,'<table class="wg-lop-tbl">'+row('Tổng đàn chó, mèo',fmt(herd)+' con')+row('Đã tiêm vắc xin dại',fmt(done)+' liều')+row('Tỷ lệ tiêm toàn tỉnh',herd?fmt(done/herd*100)+'%':'—')
+      +row('Số xã có số liệu',has.length+' / '+rows.length)+CL.slice(0,4).map((l,i)=>row('Tỷ lệ '+l,cnt[i]+' xã',1)).join('')+row('Chưa có số liệu',cnt[4]+' xã',1)+'</table>','📋 Tổng hợp tiêm phòng dại','Toàn tỉnh, theo số liệu tiến độ mới nhất');
+    return true;
+  }
+
+  /* ---------- Kiểm soát giết mổ ---------- */
+  async function ksgm(){
+    const t=(window.wgToday?window.wgToday():new Date()),y=t.getFullYear();
+    const rmEnd=new Date(t.getFullYear(),t.getMonth()+(t.getDate()>=15?1:0),14);const from=(y-1)+'-12-15',to=rmEnd.getFullYear()+'-'+String(rmEnd.getMonth()+1).padStart(2,'0')+'-14';
+    const [bk,det]=await Promise.all([getJson(`?type=bangky&from=${from}&to=${to}`),getJson('?type=detail&sheet=GIS_KSGM')]);
+    if(currentKey()!=='KSGM')return;
+    const rows=(bk&&Array.isArray(bk.ksgm))?bk.ksgm.filter(r=>+r.nam===y):[];
+    const M=Array.from({length:12},(_,i)=>i+1),sumBy=(f,k)=>M.map(m=>rows.filter(r=>+r.thang===m).reduce((a,r)=>a+num(r[k]),0));
+    const months=[...new Set(rows.map(r=>+r.thang))];const last=months.length?Math.max(...months):12;
+    const lon=sumBy(0,'lon'),tb=sumBy(0,'trauBo'),gc=sumBy(0,'giaCam'),de=sumBy(0,'de');
+    const cut=a=>a.map((v,i)=>i<last?v:null);
+    setCard(0,'📊 Giết mổ được kiểm soát theo tháng');
+    draw('chartTrend',{type:'bar',data:{labels:M.map(m=>'Tháng '+m),datasets:[{label:'Lợn',data:cut(lon),backgroundColor:'#e57373',borderRadius:3,stack:'a',yAxisID:'y'},{label:'Trâu, bò',data:cut(tb),backgroundColor:'#8d6e63',borderRadius:3,stack:'a',yAxisID:'y'},{type:'line',label:'Gia cầm (trục phải)',data:cut(gc),borderColor:'#f9a825',backgroundColor:'#f9a825',pointRadius:3,yAxisID:'y2',spanGaps:false}]},
+      options:{plugins:{legend:{display:true,position:'bottom',labels:{boxWidth:10,font:{size:9}}},tooltip:tip(' con')},scales:{x:{grid:{display:false},stacked:true,ticks:{font:{size:9}}},y:Object.assign(yNum('Lợn, trâu bò (con)'),{stacked:true}),y2:{position:'right',beginAtZero:true,grid:{drawOnChartArea:false},title:{display:true,text:'Gia cầm (con)'},ticks:{precision:0,font:{size:9}}}}}});
+    setNote('trendNote',rows.length?`Số con giết mổ được kiểm soát theo tháng báo cáo năm ${y} (tháng N: 15/N-1 – 14/N); nguồn: sheet KSGM 1.`:'Chưa đọc được số liệu giết mổ theo tháng (cần API bản mới có type=bangky).');
+    const tot=[lon,tb,gc,de].map(a=>a.reduce((x,v)=>x+(v||0),0));
+    setCard(1,'📊 Cơ cấu giết mổ theo loài (năm '+y+')');
+    draw('chartMonthly',{type:'bar',data:{labels:['Lợn','Trâu, bò','Gia cầm','Dê'],datasets:[{label:'Số con (lũy kế năm)',data:tot,backgroundColor:['#e57373','#8d6e63','#f9a825','#78909c'],borderRadius:4,maxBarThickness:52}]},options:{plugins:{legend:{display:false},tooltip:tip(' con')},scales:{x:{grid:{display:false}},y:yNum('Số con')}}});
+    setNote('monthlyNote','Tổng số con giết mổ được kiểm soát từ đầu năm báo cáo đến nay, theo loài.');
+    const by=new Map();rows.forEach(r=>{const o=by.get(r.xa)||{lon:0,tb:0};o.lon+=num(r.lon);o.tb+=num(r.trauBo);by.set(r.xa,o);});
+    const xs=[...by.entries()].map(([xa,o])=>({xa,...o})).filter(o=>o.lon+o.tb>0).sort((a,b)=>(b.lon+b.tb)-(a.lon+a.tb));
+    setCard(2,'📊 Giết mổ gia súc theo xã/phường');
+    draw('chartDamageXa',{type:'bar',data:{labels:xs.map(o=>o.xa),datasets:[{label:'Lợn',data:xs.map(o=>o.lon),backgroundColor:'#e57373',stack:'a',borderRadius:2},{label:'Trâu, bò',data:xs.map(o=>o.tb),backgroundColor:'#8d6e63',stack:'a',borderRadius:2}]},options:{plugins:{legend:{display:true,position:'bottom',labels:{boxWidth:10,font:{size:9}}},tooltip:tip(' con')},scales:{x:Object.assign({},xTicks,{stacked:true}),y:Object.assign(yNum('Số con'),{stacked:true})}}});
+    setNote('damageNote',`Lũy kế năm ${y} theo xã (${xs.length} xã có giết mổ lợn, trâu bò).`);
+    const dr=(det&&Array.isArray(det.data))?det.data:[];const coSo=dr.reduce((a,r)=>a+num(pick(r,k=>k==='so co so')),0),trk=dr.filter(r=>norm(pick(r,k=>k==='trang thai'))==='da trien khai').length;
+    cmpShow(false,'<table class="wg-lop-tbl">'+row('Số cơ sở giết mổ',fmt(coSo))+row('Số xã đã triển khai kiểm soát',trk+' / '+(dr.length||45))+row('Tổng gia súc, gia cầm được kiểm soát',fmt(tot.reduce((a,b)=>a+b,0))+' con')
+      +row('Lợn',fmt(tot[0])+' con',1)+row('Trâu, bò',fmt(tot[1])+' con',1)+row('Gia cầm',fmt(tot[2])+' con',1)+row('Dê',fmt(tot[3])+' con',1)+row('Tháng có số liệu gần nhất',months.length?'Tháng '+last+'/'+y:'—')+'</table>','📋 Tổng hợp kiểm soát giết mổ','Lũy kế năm báo cáo '+y);
+  }
+
+  /* ---------- Cơ sở buôn bán thuốc thú y ---------- */
+  async function csbb(){
+    const j=await getJson('?type=detail&sheet=GIS_CSBBTTY');if(currentKey()!=='CSBBTTY')return;
+    const list=((j&&j.data)||[]).map(r=>({xa:String(pick(r,k=>k==='ten xa')||'').trim(),v:num(pick(r,k=>k==='so co so'))})).filter(r=>r.xa&&r.v>0).sort((a,b)=>b.v-a.v||a.xa.localeCompare(b.xa,'vi'));
+    setCard(0,'📊 Cơ sở buôn bán thuốc thú y theo xã/phường');
+    draw('chartTrend',{type:'bar',data:{labels:list.map(r=>r.xa),datasets:[{label:'Số cơ sở',data:list.map(r=>r.v),backgroundColor:'#00897b',borderRadius:3,maxBarThickness:24}]},options:{plugins:{legend:{display:false},tooltip:tip(' cơ sở')},scales:{x:xTicks,y:yNum('Số cơ sở')}}});
+    setNote('trendNote',`${list.length} xã/phường có cơ sở buôn bán thuốc thú y; nguồn: GIS_CSBBTTY.`);
+    const total=45,bins=[['Chưa có',0,0],['1 cơ sở',1,1],['2 – 3',2,3],['4 – 5',4,5],['≥ 6',6,1e9]];
+    const cnt=bins.map(([,a,b])=>a===0?total-list.length:list.filter(r=>r.v>=a&&r.v<=b).length);
+    setCard(1,'📊 Số xã theo số lượng cơ sở');
+    draw('chartMonthly',{type:'bar',data:{labels:bins.map(b=>b[0]),datasets:[{label:'Số xã/phường',data:cnt,backgroundColor:['#cfd8dc','#b2dfdb','#4db6ac','#00897b','#00695c'],borderRadius:4,maxBarThickness:46}]},options:{plugins:{legend:{display:false},tooltip:tip(' xã')},scales:{x:{grid:{display:false}},y:yNum('Số xã')}}});
+    setNote('monthlyNote','Phân nhóm 45 xã/phường theo số cơ sở buôn bán thuốc thú y.');
+    setCard(2,null,false);
+    const sum=list.reduce((a,r)=>a+r.v,0);
+    cmpShow(false,'<table class="wg-lop-tbl">'+row('Tổng số cơ sở',fmt(sum))+row('Số xã có cơ sở',list.length+' / '+total)+row('Bình quân mỗi xã có cơ sở',list.length?fmt(sum/list.length):'—')+list.slice(0,5).map(r=>row(r.xa,r.v+' cơ sở',1)).join('')+'</table>','📋 Tổng hợp cơ sở thuốc thú y','Năm xã nhiều cơ sở nhất được liệt kê bên dưới');
+  }
+
+  function currentKey(){try{return typeof currentLayer!=='undefined'&&currentLayer?currentLayer:(el('layerSelect')||{}).value;}catch(e){return (el('layerSelect')||{}).value;}}
+  let timer=null,busy=false;
+  async function apply(){
+    if(busy)return;busy=true;
+    try{
+      const k=currentKey();
+      if(DISEASE[k]){cards().forEach((c,i)=>{c.style.display='';if(i<2){const t=c.querySelector('.chart-title');if(t)t.textContent=ORIG[i].title;}});cmpShow(true);await diseaseByXa(k);}
+      if(!DISEASE[k]){const w=document.getElementById('wgStaleWarn');if(w)w.style.display='none';}
+      else if(k==='TIEM_DAI'){cards().forEach(c=>c.style.display='');if(!tiemDai())setTimeout(schedule,1500);}
+      else if(k==='KSGM'){cards().forEach(c=>c.style.display='');await ksgm();}
+      else if(k==='CSBBTTY'){cards().forEach(c=>c.style.display='');await csbb();}
+    }catch(e){console.warn('Biểu đồ theo lớp:',e);}finally{busy=false;}
+  }
+  function schedule(){clearTimeout(timer);timer=setTimeout(apply,350);}
+  // Vẽ lại khi đổi lớp, hoặc khi đoạn mã cũ vẽ đè (ghi chú đổi sang nội dung khác).
+  el('layerSelect')&&el('layerSelect').addEventListener('change',schedule);
+  ['trendNote','monthlyNote','damageNote'].forEach(id=>{const n=el(id);if(n)new MutationObserver(()=>{if(!mine.has(id+'|'+n.textContent))schedule();}).observe(n,{childList:true,characterData:true,subtree:true});});
+  window.addEventListener('webgis:refresh',()=>{Object.keys(cache).forEach(k=>delete cache[k]);schedule();});
+  schedule();
+})();
+</script>
+
+<style id="webgis-nam-css">
+.header .wg-hdr-row .wg-nam{display:flex;align-items:center;gap:6px;height:30px;padding:2px 4px 2px 10px;border:1px solid rgba(215,182,109,.7);border-radius:999px;background:rgba(10,38,24,.7);box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.header .wg-hdr-row .wg-nam label{color:#e8eee9;font-weight:800;font-size:9.5px;letter-spacing:.3px}
+.header .wg-hdr-row .wg-nam select{width:auto!important;min-width:0!important;max-width:112px!important;height:24px;border:0;border-radius:999px;padding:0 20px 0 10px;font-size:11.5px;font-weight:700;color:#22412f;background-color:#f4f7f4;cursor:pointer}
+#wgNamBanner{position:sticky;top:0;z-index:1200;display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:7px 12px;background:#fff3cd;border-bottom:2px solid #d7a21b;color:#5c4100;font-size:13px;font-weight:600}
+#wgNamBanner button{border:1px solid #b8860b;background:#fff;border-radius:999px;padding:3px 12px;font-weight:700;color:#5c4100;cursor:pointer}
+</style>
+<script id="webgis-nam-ui">
+(function(){
+  const cur=window.WEBGIS_NAM_HIEN_TAI||new Date().getFullYear(),xem=window.WEBGIS_NAM_XEM||0,API=window.WEBGIS_API_URL;
+  function go(n){const u=new URL(location.href);if(!n||n===cur)u.searchParams.delete('nam');else u.searchParams.set('nam',n);location.href=u.toString();}
+  // Dải báo khi đang xem năm lưu trữ
+  if(xem){const b=document.createElement('div');b.id='wgNamBanner';b.innerHTML=`📁 Đang xem số liệu <b>lưu trữ năm ${xem}</b> (bản chốt cuối năm). Thẻ số liệu, bản đồ, biểu đồ và báo cáo đều lấy từ năm ${xem}.<button type="button">↩ Về năm ${cur}</button>`;
+    b.querySelector('button').onclick=()=>go(cur);document.body.insertBefore(b,document.body.firstChild);document.title='['+xem+'] '+document.title;}
+  // Ô chọn Năm trong khung tiêu đề
+  function mount(){
+    const row=document.querySelector('.header .wg-hdr-row');if(!row){return setTimeout(mount,300);}
+    if(document.getElementById('wgNamSelect'))return;
+    const box=document.createElement('div');box.className='wg-nam';box.innerHTML='<label for="wgNamSelect">NĂM</label><select id="wgNamSelect" title="Chọn năm số liệu (năm có dấu ✕ chưa có bản lưu trữ)"></select>';
+    row.appendChild(box);const sel=box.querySelector('select');
+    const fill=list=>{sel.innerHTML=list.map(o=>`<option value="${o.nam}" ${o.luuTru?'':'disabled'} ${o.nam===(xem||cur)?'selected':''}>${o.nam}${o.luuTru?'':' ✕'}</option>`).join('');};
+    fill([{nam:cur,luuTru:true,hienTai:true}].concat(xem?[{nam:xem,luuTru:true}]:[]));
+    sel.onchange=()=>go(Number(sel.value));
+    if(API)fetch(API+'?type=nam',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(j&&j.success&&Array.isArray(j.cacNam)&&j.cacNam.length)fill(j.cacNam);}).catch(()=>{});
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();
+  // Năm lưu trữ: ô ngày báo cáo mặc định là kỳ cuối của năm đó (05–14/12), thay cho ngày hôm nay.
+  if(xem){const setDates=()=>{const a=document.getElementById('reportStartDate'),b=document.getElementById('reportEndDate'),y=document.getElementById('reportYear');
+      if(!a||!b)return;if(y){y.value=String(xem);['input','change'].forEach(t=>y.dispatchEvent(new Event(t,{bubbles:true})));}a.value=xem+'-12-05';b.value=xem+'-12-14';
+      [a,b].forEach(el=>el.dispatchEvent(new Event('change',{bubbles:true})));};
+    window.addEventListener('load',()=>setTimeout(setDates,800));
+    // Đổi mẫu báo cáo: trang tự đặt lại Năm = năm hiện tại → đưa về năm lưu trữ để trang tự tính lại ngày.
+    document.addEventListener('change',e=>{if(!e.target||e.target.id!=='reportType')return;setTimeout(()=>{
+      const y=document.getElementById('reportYear'),a=document.getElementById('reportStartDate'),b=document.getElementById('reportEndDate');
+      if(y&&+y.value!==xem){y.value=String(xem);['input','change'].forEach(t=>y.dispatchEvent(new Event(t,{bubbles:true})));}
+      setTimeout(()=>{if(a&&b&&b.value&&+b.value.slice(0,4)>xem){a.value=xem+'-12-05';b.value=xem+'-12-14';}},60);},30);},true);}
+})();
+</script>
+
+<style id="webgis-dang-nhap-css">
+#wgLogin{position:fixed;inset:0;z-index:20000;display:flex;align-items:center;justify-content:center;padding:18px;background:linear-gradient(160deg,rgba(18,59,93,.93),rgba(13,46,73,.95) 55%,rgba(22,121,75,.92)),var(--wg-login-bg,none) center/cover}
+#wgLogin .card{width:min(410px,100%);background:#fff;border-radius:18px;padding:26px 24px;box-shadow:0 18px 50px rgba(0,0,0,.4);font-family:Inter,"Segoe UI",Arial,sans-serif;color:#20394b}
+#wgLogin .org{font-size:11px;font-weight:800;letter-spacing:.4px;color:#5d7283}#wgLogin h1{margin:4px 0 2px;font-size:19px;color:#123b5d;line-height:1.3}#wgLogin p{margin:0 0 16px;color:#637789;font-size:13px}
+#wgLogin label{display:block;font-size:12.5px;font-weight:800;color:#425666;margin:10px 0 5px}#wgLogin input{width:100%;box-sizing:border-box;border:1px solid #cbd7df;border-radius:9px;padding:10px 11px;font-size:14px}
+#wgLogin input:focus{outline:none;border-color:#3987bd;box-shadow:0 0 0 3px #3987bd20}
+#wgLogin button{width:100%;margin-top:16px;border:0;border-radius:10px;padding:11px;font-size:14px;font-weight:800;color:#fff;background:linear-gradient(135deg,#16834f,#116b42);cursor:pointer}#wgLogin button:disabled{opacity:.6}
+#wgLogin .msg{margin-top:12px;padding:9px 11px;border-radius:9px;background:#fff1f0;border:1px solid #fecdca;color:#b42318;font-size:13px;display:none}
+#wgLogin .foot{margin-top:14px;font-size:11.5px;color:#7a8b97;text-align:center}
+body.wg-locked>*:not(#wgLogin){filter:blur(3px);pointer-events:none;user-select:none}
+.header .wg-hdr-row .wg-user{display:flex;align-items:center;gap:6px;height:30px;padding:2px 4px 2px 11px;border:1px solid rgba(215,182,109,.7);border-radius:999px;background:rgba(10,38,24,.7);color:#f3efe2;font-size:11px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.header .wg-hdr-row .wg-user button{height:24px;border:0;border-radius:999px;padding:0 10px;font-size:11px;font-weight:800;background:rgba(244,247,244,.92);color:#8a1c17;cursor:pointer}
+</style>
+<script id="webgis-dang-nhap">
+/* Bắt buộc đăng nhập mới vào WebGIS. Tài khoản dùng chung với phân hệ nhập liệu (xã / chuyên viên / admin).
+   An toàn khi chưa triển khai: nếu máy chủ chưa có chức năng đăng nhập (chưa dán NHAP_LIEU.gs) thì WebGIS vẫn mở bình thường. */
+(function(){
+  const API=window.WEBGIS_API_URL,KEY='wgNL2:phien',ROLE={xa:'Xã/phường',chuyenvien:'Chuyên viên',admin:'Quản trị'};
+  const post=(action,data)=>fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action,token:window.WEBGIS_TOKEN},data||{}))}).then(r=>r.text()).then(t=>{try{return JSON.parse(t);}catch(e){return {__noLogin:true};}});
+  function show(msg){
+    if(document.getElementById('wgLogin')){if(msg)setMsg(msg);return;}
+    const d=document.createElement('div');d.id='wgLogin';
+    try{const bg=getComputedStyle(document.querySelector('.header')).backgroundImage;if(bg&&bg!=='none')d.style.setProperty('--wg-login-bg',bg.split('),').pop().trim());}catch(e){}
+    d.innerHTML=`<form class="card" autocomplete="on"><div class="org">SỞ NÔNG NGHIỆP VÀ MÔI TRƯỜNG TỈNH ĐIỆN BIÊN · CHI CỤC NÔNG NGHIỆP</div>
+      <h1>HỆ THỐNG WEBGIS QUẢN LÝ THÚ Y TỈNH ĐIỆN BIÊN</h1><p>Đăng nhập bằng tài khoản do Chi cục cấp (dùng chung cho bản đồ và nhập liệu).</p>
+      <label for="wgLgU">Tên đăng nhập</label><input id="wgLgU" autocomplete="username" required placeholder="vd: muongthanh">
+      <label for="wgLgP">Mật khẩu</label><input id="wgLgP" type="password" autocomplete="current-password" required>
+      <div class="msg"></div><button type="submit">Đăng nhập</button><div class="foot">Quên mật khẩu: liên hệ Chi cục Nông nghiệp để được cấp lại.</div></form>`;
+    document.body.appendChild(d);document.body.classList.add('wg-locked');if(msg)setMsg(msg);
+    setTimeout(()=>document.getElementById('wgLgU').focus(),50);
+    d.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=d.querySelector('button');b.disabled=true;b.textContent='Đang đăng nhập…';
+      try{const j=await post('login',{u:document.getElementById('wgLgU').value.trim().toLowerCase(),p:document.getElementById('wgLgP').value});
+        if(j.__noLogin){setMsg('Máy chủ chưa bật chức năng đăng nhập.');return;}
+        if(!j.success){setMsg(j.error||'Đăng nhập không thành công.');return;}
+        localStorage.setItem(KEY,JSON.stringify({token:j.token,user:j.user}));
+        if(j.canDoiMatKhau)sessionStorage.setItem('wgCanDoiMK','1');
+        location.reload();
+      }catch(err){setMsg('Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.');}
+      finally{b.disabled=false;b.textContent='Đăng nhập';}};
+  }
+  function setMsg(t){const m=document.querySelector('#wgLogin .msg');if(m){m.textContent=t;m.style.display='block';}}
+  function hide(){const d=document.getElementById('wgLogin');if(d)d.remove();document.body.classList.remove('wg-locked');}
+  window.wgHienDangNhap=function(msg){try{localStorage.removeItem(KEY);}catch(e){}window.WEBGIS_TOKEN=null;show(msg===''?'':(msg||'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.'));};
+  function userChip(u){
+    const mount=()=>{const row=document.querySelector('.header .wg-hdr-row');if(!row)return setTimeout(mount,300);if(document.getElementById('wgUser'))return;
+      const c=document.createElement('div');c.className='wg-user';c.id='wgUser';c.innerHTML=`<span>👤 ${(u.xa||u.ten||u.u).replace(/[<>&]/g,'')} · ${ROLE[u.vaiTro]||''}</span><button type="button">Đăng xuất</button>`;
+      c.querySelector('button').onclick=()=>{post('logout').catch(()=>{});try{localStorage.removeItem(KEY);}catch(e){}location.reload();};
+      row.appendChild(c);
+      const nl=document.getElementById('btnNhapLieu');if(nl&&u.vaiTro!=='xa')nl.querySelector('span').textContent='Nhập liệu – Duyệt';};
+    mount();
+  }
+  async function check(){
+    if(!API)return;
+    if(!window.WEBGIS_TOKEN){
+      // Chưa có phiên: hỏi máy chủ có chức năng đăng nhập chưa (gọi 'me' không mã phiên)
+      const j=await post('me').catch(()=>({__noLogin:true}));
+      if(j.__noLogin){console.info('WebGIS: máy chủ chưa có chức năng đăng nhập – mở tự do.');return;}
+      show();return;
+    }
+    show();setMsg('Đang kiểm tra phiên đăng nhập…');const m=document.querySelector('#wgLogin .msg');if(m){m.style.background='#f1f8fd';m.style.color='#24456e';m.style.borderColor='#d5e6f2';}
+    const j=await post('me').catch(()=>null);
+    if(j&&j.__noLogin){hide();return;}
+    if(j&&j.success){hide();userChip(j.user);if(sessionStorage.getItem('wgCanDoiMK')){sessionStorage.removeItem('wgCanDoiMK');setTimeout(()=>{if(confirm('Bạn đang dùng mật khẩu ban đầu do Chi cục cấp. Đổi mật khẩu ngay?'))location.href='./nhap-lieu.html#doimatkhau';},800);}return;}
+    const mm=document.querySelector('#wgLogin .msg');if(mm){mm.removeAttribute('style');}
+    window.wgHienDangNhap(j&&j.error);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',check);else check();
+})();
+</script>
 </body>
 </html>
 
