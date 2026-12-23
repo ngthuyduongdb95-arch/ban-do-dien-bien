@@ -8970,7 +8970,7 @@ body.wg-locked>*:not(#wgLogin){filter:blur(3px);pointer-events:none;user-select:
 </style>
 <script id="webgis-dang-nhap">
 /* Bắt buộc đăng nhập mới vào WebGIS. Tài khoản dùng chung với phân hệ nhập liệu (xã / chuyên viên / admin).
-   An toàn khi chưa triển khai: nếu máy chủ chưa có chức năng đăng nhập (chưa dán NHAP_LIEU.gs) thì WebGIS vẫn mở bình thường. */
+   Bắt buộc: chưa đăng nhập thành công thì KHÔNG vào được WebGIS (kể cả khi máy chủ lỗi). */
 (function(){
   const API=window.WEBGIS_API_URL,KEY='wgNL2:phien',ROLE={xa:'Xã/phường',chuyenvien:'Chuyên viên',admin:'Quản trị'};
   const post=(action,data)=>fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action,token:window.WEBGIS_TOKEN},data||{}))}).then(r=>r.text()).then(t=>{try{return JSON.parse(t);}catch(e){return {__noLogin:true};}});
@@ -9011,12 +9011,11 @@ body.wg-locked>*:not(#wgLogin){filter:blur(3px);pointer-events:none;user-select:
     if(!window.WEBGIS_TOKEN){
       // Chưa có phiên: hỏi máy chủ có chức năng đăng nhập chưa (gọi 'me' không mã phiên)
       const j=await post('me').catch(()=>({__noLogin:true}));
-      if(j.__noLogin){console.info('WebGIS: máy chủ chưa có chức năng đăng nhập – mở tự do.');return;}
-      show();return;
+      show(j.__noLogin?'Máy chủ chưa sẵn sàng đăng nhập (chưa triển khai phiên bản mới). Liên hệ Chi cục Nông nghiệp.':'');return;
     }
     show();setMsg('Đang kiểm tra phiên đăng nhập…');const m=document.querySelector('#wgLogin .msg');if(m){m.style.background='#f1f8fd';m.style.color='#24456e';m.style.borderColor='#d5e6f2';}
     const j=await post('me').catch(()=>null);
-    if(j&&j.__noLogin){hide();return;}
+    if(!j||j.__noLogin){window.wgHienDangNhap('Không kiểm tra được phiên đăng nhập. Vui lòng đăng nhập lại.');return;}
     if(j&&j.success){hide();userChip(j.user);if(sessionStorage.getItem('wgCanDoiMK')){sessionStorage.removeItem('wgCanDoiMK');setTimeout(()=>{if(confirm('Bạn đang dùng mật khẩu ban đầu do Chi cục cấp. Đổi mật khẩu ngay?'))location.href='./nhap-lieu.html#doimatkhau';},800);}return;}
     const mm=document.querySelector('#wgLogin .msg');if(mm){mm.removeAttribute('style');}
     window.wgHienDangNhap(j&&j.error);
