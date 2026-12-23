@@ -163,7 +163,7 @@ function closeModal(){$('#modalRoot').innerHTML='';}
    ============================================================ */
 const ROLE={xa:'Xã/phường',chuyenvien:'Chuyên viên',admin:'Quản trị'};
 async function start(){
-  S.boot=await call('khoiDong');S.user=S.boot.user;
+  S.boot=await call('khoiDong');S.user=S.boot.user;wgTapDungBar();
   $('#login').classList.add('hidden');$('#app').classList.remove('hidden');
   $('#who').innerHTML=`<b>${esc(S.user.xa||S.user.ten||S.user.u)}</b> · ${ROLE[S.user.vaiTro]||''}`;
   renderSide();go(S.user.vaiTro==='xa'?'nhap':'duyet');
@@ -176,6 +176,7 @@ function renderSide(){$('#side').innerHTML=`<div class="side-title">HỆ THỐNG
 async function go(v,opt){S.view=v;renderSide();const M=$('#main');M.innerHTML='<p class="pill">Đang tải…</p>';window.scrollTo(0,0);
   try{({nhap:viewNhap,lichsu:viewLichSu,duyet:viewDuyet,phieumau:viewPhieuMau,tinhtrang:viewTinhTrang,dieukhien:viewDieuKhien,kehoach:viewKeHoach,taikhoan:viewTaiKhoan})[v](M,opt);}
   catch(e){M.innerHTML=note('err',esc(e.message));}}
+function wgTapDungBar(){let b=document.getElementById('tapDungBar');if(!(S.boot&&S.boot.tapDung)){if(b)b.remove();return;}if(b)return;b=document.createElement('div');b.id='tapDungBar';b.style.cssText='position:sticky;top:0;z-index:60;background:#fef3c7;border-bottom:2px solid #f59e0b;color:#78350f;font:700 13px/1.4 Segoe UI,Arial,sans-serif;padding:7px 14px;text-align:center';b.textContent='🧪 ĐANG TẬP DÙNG – nhập thử thoải mái, số liệu KHÔNG được ghi vào hệ thống. Báo cáo thật năm 2026 vẫn gửi qua Google Form như cũ.';document.body.prepend(b);}
 async function refreshBoot(){try{S.boot=await call('khoiDong');renderSide();}catch(e){}}
 
 /* ============================================================
