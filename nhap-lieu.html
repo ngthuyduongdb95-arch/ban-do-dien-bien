@@ -147,7 +147,7 @@ const st=t=>`<span class="st ${STLBL[t]||'chua'}">${esc(t)}</span>`;
 $('#loginForm').onsubmit=async e=>{e.preventDefault();const b=e.submitter||$('#loginForm button');busy(b,true,'Đang đăng nhập…');$('#lgMsg').innerHTML='';
   try{const j=await call('login',{u:$('#lgU').value.trim().toLowerCase(),p:$('#lgP').value.trim()});S.token=j.token;S.user=j.user;store.set('phien',{token:j.token,user:j.user});await start();if(j.canDoiMatKhau)changePw(true);}
   catch(err){$('#lgMsg').innerHTML=note('err',esc(err.message));}finally{busy(b,false);}};
-function logout(silent){if(!silent&&S.token)call('logout').catch(()=>{});S.token=null;S.user=null;store.del('phien');$('#app').classList.add('hidden');$('#login').classList.remove('hidden');}
+function logout(silent){if(!silent&&S.token)call('logout').catch(()=>{});S.token=null;S.user=null;store.del('phien');if(!window.wgDemoCall){location.replace('./index.html');return;}$('#app').classList.add('hidden');$('#login').classList.remove('hidden');}
 $('#btnOut').onclick=()=>logout();
 $('#btnPw').onclick=()=>changePw(false);
 function changePw(first){modal(`<h2 style="margin:0 0 6px;color:var(--navy)">Đổi mật khẩu</h2>${first?note('warn','Đây là mật khẩu ban đầu do Chi cục cấp. Vui lòng đổi sang mật khẩu riêng để bảo mật.'):''}
@@ -901,7 +901,7 @@ async function viewTaiKhoan(M){
 /* ============================================================
    TỰ ĐĂNG NHẬP LẠI (phiên còn hạn)
    ============================================================ */
-(async()=>{const p=store.get('phien',null);if(p&&p.token){S.token=p.token;S.user=p.user;try{await start();if(location.hash==='#doimatkhau'){history.replaceState(null,'',location.pathname);changePw(true);}}catch(e){logout(true);}}})();
+(async()=>{const p=store.get('phien',null);if(!(p&&p.token)&&!window.wgDemoCall){location.replace('./index.html');return;}if(p&&p.token){S.token=p.token;S.user=p.user;try{await start();if(location.hash==='#doimatkhau'){history.replaceState(null,'',location.pathname);changePw(true);}}catch(e){logout(true);}}})();
 </script>
 </body>
 </html>
