@@ -172,8 +172,8 @@ async function start(){
   renderSide();go(S.user.vaiTro==='xa'?'nhap':'duyet');
 }
 function links(){const r=S.user.vaiTro,b=S.boot;const L=[];
-  if(r==='xa'){L.push(['nhap','▤','Cập nhật số liệu']);L.push(['lichsu','◷','Lịch sử gửi',b.traLai]);}
-  else{L.push(['duyet','✓','Duyệt số liệu',b.choDuyet]);L.push(['phieumau','🧪','Phiếu gửi mẫu',b.choMau]);L.push(['tinhtrang','▦','Tình trạng nộp']);if(r==='admin'){L.push(['nhap','▤','Nhập thay xã']);L.push(['dieukhien','⚙','Điều khiển nhập liệu']);L.push(['kehoach','▥','Kế hoạch theo xã']);L.push(['taikhoan','☺','Tài khoản']);}L.push(['lichsu','◷','Lịch sử của tôi']);}
+  if(r==='xa'){L.push(['nhap','▤','Cập nhật số liệu']);L.push(['kehoach','▥','Kế hoạch của xã']);L.push(['lichsu','◷','Lịch sử gửi',b.traLai]);}
+  else{L.push(['duyet','✓','Duyệt số liệu',b.choDuyet]);L.push(['phieumau','🧪','Phiếu gửi mẫu',b.choMau]);L.push(['tinhtrang','▦','Tình trạng nộp']);if(r==='admin'){L.push(['nhap','▤','Nhập thay xã']);L.push(['dieukhien','⚙','Điều khiển nhập liệu']);L.push(['taikhoan','☺','Tài khoản']);}L.push(['lichsu','◷','Lịch sử của tôi']);}
   return L;}
 function renderSide(){$('#side').innerHTML=`<div class="side-title">HỆ THỐNG QUẢN LÝ<br>THÚ Y ĐIỆN BIÊN</div>`+links().map(([k,i,t,n])=>`<button class="side-link ${S.view===k?'active':''}" data-go="${k}">${i}&nbsp; ${t}${n?`<span class="badge">${n}</span>`:''}</button>`).join('');$$('#side [data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));}
 async function go(v,opt){S.view=v;renderSide();const M=$('#main');M.innerHTML='<p class="pill">Đang tải…</p>';window.scrollTo(0,0);
@@ -859,8 +859,9 @@ function viewDieuKhien(M){
    ADMIN: KẾ HOẠCH THEO XÃ
    ============================================================ */
 async function viewKeHoach(M,opt){
-  const nam=(opt&&opt.nam)||new Date().getFullYear();const j=await call('keHoach',{nam});const cols=Object.entries(j.cot);
-  M.innerHTML=`<h1 class="page-title">KẾ HOẠCH THEO XÃ – NĂM ${nam}</h1>${note('info','Kế hoạch dùng để tự tính % đạt cho xã khi báo cáo và cho thẻ tiêm phòng trên WebGIS. Có thể <b>dán từ Excel</b>: chọn ô đầu tiên rồi Ctrl+V – số liệu tự rải sang phải và xuống dưới theo đúng thứ tự cột.')}
+  const _d=new Date(),nam=(opt&&opt.nam)||(_d.getMonth()===11?_d.getFullYear()+1:_d.getFullYear());const j=await call('keHoach',{nam});const cols=Object.entries(j.cot);
+  const laXa=S.user.vaiTro==='xa';
+  M.innerHTML=`<h1 class="page-title">${laXa?'KẾ HOẠCH CỦA '+esc((S.user.xa||'').toUpperCase()):'KẾ HOẠCH THEO XÃ'} – NĂM ${nam}</h1>${note('info',laXa?'Xã nhập số liều/số con <b>kế hoạch</b> cả năm cho từng loại vắc xin rồi bấm <b>Lưu kế hoạch</b>. Kế hoạch dùng để tự tính <b>% đạt</b> khi xã báo cáo tiến độ tiêm phòng và cho thẻ tiêm phòng trên WebGIS. Sửa lại được bất cứ lúc nào.':'Kế hoạch dùng để tự tính % đạt cho xã khi báo cáo và cho thẻ tiêm phòng trên WebGIS. Có thể <b>dán từ Excel</b>: chọn ô đầu tiên rồi Ctrl+V – số liệu tự rải sang phải và xuống dưới theo đúng thứ tự cột.')}
     <div class="panel"><div class="actions" style="margin-top:0"><div class="field" style="max-width:140px"><label>Năm</label><select id="kNam">${[nam-1,nam,nam+1].map(y=>`<option ${y===nam?'selected':''}>${y}</option>`).join('')}</select></div><span class="sp"></span><button class="btn primary" id="kSave">Lưu kế hoạch</button></div>
     <div class="table-wrap" style="margin-top:12px;max-height:65vh"><table><thead><tr><th>Xã/phường</th>${cols.map(c=>`<th>${esc(c[1])}</th>`).join('')}</tr></thead><tbody>
     ${j.dong.map((r,i)=>`<tr><td><b>${esc(r.xa)}</b></td>${cols.map(([k],ci)=>`<td><input data-r="${i}" data-c="${ci}" data-k="${k}" type="number" min="0" style="width:96px;border:1px solid #d1dce3;border-radius:6px;padding:6px" value="${esc(r[k])}"></td>`).join('')}</tr>`).join('')}</tbody></table></div><div id="kMsg"></div></div>`;
