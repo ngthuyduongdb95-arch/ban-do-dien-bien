@@ -258,8 +258,8 @@ function links(){const r=S.user.vaiTro,b=S.boot;const L=[];
   return L;}
 function renderSide(){$('#side').innerHTML=`<div class="side-title">HỆ THỐNG QUẢN LÝ<br>THÚ Y ĐIỆN BIÊN</div>`+links().map(([k,i,t,n])=>`<button class="side-link ${S.view===k?'active':''}" data-go="${k}">${i}&nbsp; ${t}${n?`<span class="badge">${n}</span>`:''}</button>`).join('');$$('#side [data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));}
 async function go(v,opt){S.view=v;renderSide();const M=$('#main');M.innerHTML='<p class="pill">Đang tải…</p>';window.scrollTo(0,0);
-  try{({nhap:viewNhap,lichsu:viewLichSu,duyet:viewDuyet,phieumau:viewPhieuMau,tinhtrang:viewTinhTrang,dieukhien:viewDieuKhien,kehoach:viewKeHoach,taikhoan:viewTaiKhoan})[v](M,opt);}
-  catch(e){M.innerHTML=note('err',esc(e.message));}}
+  try{await ({nhap:viewNhap,lichsu:viewLichSu,duyet:viewDuyet,phieumau:viewPhieuMau,tinhtrang:viewTinhTrang,dieukhien:viewDieuKhien,kehoach:viewKeHoach,taikhoan:viewTaiKhoan})[v](M,opt);}
+  catch(e){M.innerHTML=`<h1 class="page-title">CHƯA MỞ ĐƯỢC TRANG NÀY</h1>`+note('err','<b>Máy chủ báo:</b> '+esc(e.message)+(/quyền|không hợp lệ/i.test(e.message)?'<br>Máy chủ đang chạy bản cũ: Chi cục cần dán NHAP_LIEU.gs mới rồi <b>Triển khai → Phiên bản mới</b>.':''));}}
 function wgTapDungBar(){let b=document.getElementById('tapDungBar');if(!(S.boot&&S.boot.tapDung)){if(b)b.remove();return;}if(b)return;b=document.createElement('div');b.id='tapDungBar';b.style.cssText='position:relative;z-index:31;background:#fbf4e1;border-bottom:1px solid #d7b66d;color:#6b4e12;font:700 13px/1.4 Segoe UI,Arial,sans-serif;padding:7px 14px;text-align:center';b.textContent='🧪 ĐANG TẬP DÙNG – nhập thử thoải mái, số liệu KHÔNG được ghi vào hệ thống. Báo cáo thật năm 2026 vẫn gửi qua Google Form như cũ.';document.body.prepend(b);}
 async function refreshBoot(){try{S.boot=await call('khoiDong');renderSide();}catch(e){}}
 
